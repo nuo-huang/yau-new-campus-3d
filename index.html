@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>延安大学新城校区 · 3D 实景复刻漫游系统</title>
+  </head>
+  <body>
+    <div id="app">
+      <canvas id="scene-canvas"></canvas>
+      <div id="labels-layer"></div>
+
+      <!-- Loading Curtain -->
+      <div id="loading-screen">
+        <div class="loader-card">
+          <div class="loader-emblem">延大</div>
+          <h1>延安大学 · 新城校区</h1>
+          <p class="loader-sub">正在加载真实黄土台地高程与 86 栋校园建筑群…</p>
+          <div class="loader-bar"><div id="loader-fill"></div></div>
+          <div id="loader-status">初始化 Three.js WebGL 渲染引擎</div>
+        </div>
+      </div>
+
+      <!-- Main HUD -->
+      <div id="hud">
+        <!-- Top-Left Title & Compass -->
+        <header class="brand-panel glass">
+          <div class="brand-dot"></div>
+          <div>
+            <div class="brand-title">延安大学 · 新城校区 <span>3D 实景复刻</span></div>
+            <div class="brand-meta">陕西省延安市新区公学北路1号 · 36.638°N, 109.469°E · 真实 OSM + DEM 数据</div>
+          </div>
+        </header>
+
+        <!-- Top-Right Control Dock -->
+        <aside class="controls-dock glass">
+          <div class="ctrl-row">
+            <span class="ctrl-label">视角</span>
+            <div class="btn-group" id="mode-group">
+              <button class="pill active" data-mode="orbit">航拍</button>
+              <button class="pill" data-mode="walk">漫步</button>
+              <button class="pill" data-mode="tour">巡航</button>
+            </div>
+          </div>
+
+          <div class="ctrl-row">
+            <span class="ctrl-label">天时</span>
+            <div class="btn-group" id="time-group">
+              <button class="pill" data-time="dawn">清晨</button>
+              <button class="pill" data-time="noon">正午</button>
+              <button class="pill active" data-time="sunset">金秋</button>
+              <button class="pill" data-time="night">夜景</button>
+            </div>
+          </div>
+
+          <div class="ctrl-row slider-row">
+            <span class="ctrl-label" id="clock-display">16:36</span>
+            <input id="time-slider" type="range" min="0" max="24" step="0.1" value="16.6" />
+          </div>
+
+          <div class="ctrl-row toggles-row">
+            <button class="chip active" id="btn-labels">地标名牌</button>
+            <button class="chip active" id="btn-bloom">光影泛光</button>
+            <button class="chip" id="btn-quality">画质: 高</button>
+            <button class="chip" id="btn-hide-ui" title="按 H 键切换纯画面模式">纯净视角</button>
+          </div>
+        </aside>
+
+        <!-- Building Inspector Drawer -->
+        <section id="inspector-card" class="inspector glass hidden">
+          <button id="inspector-close" class="close-btn" aria-label="关闭">×</button>
+          <div class="inspector-badge" id="insp-zone">核心文化区</div>
+          <h2 id="insp-name">图书馆</h2>
+          <div class="inspector-stats">
+            <div><span>建筑层数</span><strong id="insp-levels">5 层</strong></div>
+            <div><span>基底面积</span><strong id="insp-area">9,878 m²</strong></div>
+          </div>
+          <p id="insp-desc"></p>
+          <div class="inspector-actions">
+            <button id="insp-fly" class="action-btn primary">飞近观赏</button>
+            <button id="insp-walk" class="action-btn">漫步至此</button>
+          </div>
+        </section>
+
+        <!-- Bottom Landmark Strip -->
+        <nav class="landmark-bar glass" id="landmark-bar"></nav>
+
+        <!-- Bottom-Right Interactive 2D Minimap -->
+        <div class="minimap-wrap glass">
+          <div class="minimap-header">
+            <span>校园平面图</span>
+            <span class="minimap-hint">点击地图瞬移</span>
+          </div>
+          <canvas id="minimap-canvas" width="210" height="230"></canvas>
+          <div class="compass-n">N</div>
+        </div>
+
+        <!-- Bottom Help Toast -->
+        <div id="help-hint" class="help-hint glass">
+          左键拖拽旋转 · 右键平移 · 滚轮缩放 · WASD自由移动 · 点击任意建筑查看详情
+        </div>
+      </div>
+
+      <!-- Restore HUD floating pill when hidden -->
+      <button id="restore-hud-btn" class="restore-hud glass hidden">显示界面 (H)</button>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

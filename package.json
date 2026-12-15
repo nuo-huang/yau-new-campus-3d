@@ -1,0 +1,20 @@
+{
+  "name": "yau-new-campus-3d",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "延安大学新城校区 Three.js 3D 实景复刻与交互漫游系统",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
