@@ -62,6 +62,8 @@ function buildRoadRibbonGeometry(
   const halfW = width * 0.5;
   let accLen = 0;
 
+  // 3-vertex cross-section (Left, Center, Right), each strictly at terrain.getHeight + yOffset:
+  // Guarantees exact vertical tier separation at EVERY crossing with zero sawtooth poke-through!
   for (let i = 0; i < dense.length; i++) {
     const p = dense[i];
     const prev = dense[Math.max(0, i - 1)];
@@ -82,20 +84,22 @@ function buildRoadRibbonGeometry(
     const rx = p[0] - nx * halfW;
     const rz = p[1] - nz * halfW;
 
-    const hCenter = terrain.getHeight(p[0], p[1]);
-    const hL = terrain.getHeight(lx, lz);
-    const hR = terrain.getHeight(rx, rz);
+    const cy = elevated ? 11.7 : terrain.getHeight(p[0], p[1]) + yOffset;
+    const ly = elevated ? 11.7 : terrain.getHeight(lx, lz) + yOffset;
+    const ry = elevated ? 11.7 : terrain.getHeight(rx, rz) + yOffset;
 
-    const deckY = elevated ? 11.7 : Math.max(hCenter, (hL + hR) * 0.5) + yOffset;
-    const ly = elevated ? deckY : Math.max(hL + yOffset, deckY - 0.14);
-    const ry = elevated ? deckY : Math.max(hR + yOffset, deckY - 0.14);
-
-    positions.push(lx, ly, lz, rx, ry, rz);
-    uvs.push(0, accLen * 0.06, 1, accLen * 0.06);
+    positions.push(lx, ly, lz, p[0], cy, p[1], rx, ry, rz);
+    uvs.push(0, accLen * 0.06, 0.5, accLen * 0.06, 1, accLen * 0.06);
 
     if (i > 0) {
-      const base = (i - 1) * 2;
-      indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
+      const base = (i - 1) * 3;
+      // Left half strip (L -> C) and Right half strip (C -> R), strictly upward +Y winding!
+      indices.push(
+        base, base + 3, base + 1,
+        base + 1, base + 3, base + 4,
+        base + 1, base + 4, base + 2,
+        base + 2, base + 4, base + 5
+      );
     }
   }
 
@@ -105,6 +109,43 @@ function buildRoadRibbonGeometry(
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
+}
+
+/**
+ * Smooth terrain-conforming curb-less asphalt junction disk covering road intersections & Y-merges
+ * so painted curbs and lane lines stop cleanly at junctions with zero Z-fighting!
+ */
+function buildJunctionApronMesh(
+  cx: number,
+  cz: number,
+  radius: number,
+  yOffset: number,
+  terrain: TerrainSystem,
+  mat: THREE.Material
+): THREE.Mesh {
+  const segs = 20;
+  const positions: number[] = [cx, terrain.getHeight(cx, cz) + yOffset, cz];
+  const uvs: number[] = [0.5, 0.5];
+  const indices: number[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const px = cx + Math.cos(a) * radius;
+    const pz = cz + Math.sin(a) * radius;
+    positions.push(px, terrain.getHeight(px, pz) + yOffset, pz);
+    uvs.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
+    if (i > 0) {
+      // Upward +Y winding: (center=0, prev=i, curr=i+1) with CCW in XZ -> check cross((prev-c),(curr-c))
+      indices.push(0, i + 1, i);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 /**
@@ -674,7 +715,11 @@ export function buildCampusEnvironment(
   // Grand staircases built architecturally at exact OSM coordinates in section 3(e) (avoid double geometry!)
   const customGrandStairIds = new Set(['w1502933175', 'w1502933179', 'w1502933183', 'w1502933184']);
 
-  for (const road of data.roads) {
+  // Collect vehicular road vertices to automatically detect intersections & build seamless asphalt junction aprons!
+  const vehicularRoadsForJunctions: { pts: Vec2[]; width: number; isMajor: boolean; id: string }[] = [];
+
+  for (let roadIdx = 0; roadIdx < data.roads.length; roadIdx++) {
+    const road = data.roads[roadIdx];
     if (road.tunnel) continue;
 
     if (road.type === 'steps') {
@@ -696,6 +741,15 @@ export function buildCampusEnvironment(
       continue;
     }
 
+    // Skip short OSM road-crossing footway stubs (<=14m) that get buried under asphalt and leave stray white rectangles in the grass!
+    if (road.type === 'footway' && road.pts.length <= 4) {
+      let totalLen = 0;
+      for (let i = 1; i < road.pts.length; i++) {
+        totalLen += Math.hypot(road.pts[i][0] - road.pts[i - 1][0], road.pts[i][1] - road.pts[i - 1][1]);
+      }
+      if (totalLen < 14.5) continue;
+    }
+
     const isMajor = road.type === 'primary' || road.type === 'secondary' || road.type === 'tertiary';
     const isCycleway = road.type === 'cycleway';
     // South stadium service access lane (w1502933185) is a stone-paved campus fire/pedestrian lane, NOT a dead-end black highway!
@@ -710,8 +764,19 @@ export function buildCampusEnvironment(
     const uSWMid = -(midPt[0] - 93) * 0.82 + (midPt[1] - 110) * 0.57;
     const inCentralGarden = !isVehicular && !isPedestrian && !isCycleway && uSWMid > 95 && uSWMid < 365 && midPt[1] > 90;
 
-    // Strict non-overlapping vertical layering (zero z-fighting between plazas, stone avenues, red garden trails, bike lanes & asphalt!)
-    const yOff = isMajor ? 0.37 : isVehicular ? 0.31 : isCycleway ? 0.27 : inCentralGarden ? 0.25 : isPedestrian ? 0.23 : 0.20;
+    // Strict wide vertical tier separation + deterministic micro-bias so crossing roads NEVER sawtooth or Z-fight!
+    const microBias = (roadIdx % 7) * 0.004;
+    const yOff = isMajor
+      ? 0.45 + microBias
+      : isVehicular
+        ? 0.37 + microBias
+        : isCycleway
+          ? 0.29 + microBias * 0.5
+          : inCentralGarden
+            ? 0.255
+            : isPedestrian
+              ? 0.23
+              : 0.20;
 
     const mat = isMajor
       ? mats.asphaltMarked
@@ -725,14 +790,19 @@ export function buildCampusEnvironment(
               ? mats.plazaStone
               : mats.footpath;
 
+    // Trim dead-end 7m west stub [-26,-72] on w1444759745 so it starts cleanly at the (-19,-64) junction!
+    const roadPts = road.id === 'w1444759745' && road.pts.length > 2 ? road.pts.slice(1) : road.pts;
     // Tighter width on divided dual-carriageway loop w832219270 (2 parallel lanes 8m apart) so carriageways never self-overlap!
-    // Remove synthetic overlapping wide white sidewalk ribbons that poked above asphalt on embankments (asphaltMarked already has crisp stone curbs!)
-    const effectiveWidth = road.id === 'w832219270' ? 6.6 : road.width;
-    const geo = buildRoadRibbonGeometry(road.pts, effectiveWidth, terrain, yOff, road.bridge);
+    const effectiveWidth = road.id === 'w832219270' ? 6.4 : road.width;
+    const geo = buildRoadRibbonGeometry(roadPts, effectiveWidth, terrain, yOff, road.bridge);
     if (!geo) continue;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     roadGroup.add(mesh);
+
+    if (isVehicular && !road.bridge) {
+      vehicularRoadsForJunctions.push({ pts: roadPts, width: effectiveWidth, isMajor, id: road.id });
+    }
 
     if ((road.name === '公学北路' || road.name === '轩辕大道' || road.type === 'residential') && road.pts.length >= 4) {
       const p0 = road.pts[0];
@@ -740,6 +810,55 @@ export function buildCampusEnvironment(
         majorPathsForShuttles.push(road.pts);
       }
     }
+  }
+
+  // Build seamless flush curb-less asphalt junction aprons at ALL vehicular road intersections & self-loop T-junctions!
+  // Count total visits (including self-intersections like w1444759745 at (4,-39)), keeping radius tightly flush with road width!
+  const nodeMap = new Map<string, { x: number; z: number; visits: number; maxW: number; hasMajor: boolean }>();
+  for (const vr of vehicularRoadsForJunctions) {
+    let prevKey = '';
+    for (let pi = 0; pi < vr.pts.length; pi++) {
+      const [px, pz] = vr.pts[pi];
+      if (Math.abs(px) > 1050 || Math.abs(pz) > 1050) continue;
+      // Don't double-count simple closed-ring start==end unless it's a true T-junction (like w1444759745 ending mid-way!)
+      const isSimpleClosedEnd =
+        pi === vr.pts.length - 1 &&
+        Math.hypot(px - vr.pts[0][0], pz - vr.pts[0][1]) < 1.5;
+      if (isSimpleClosedEnd) continue;
+      const key = `${Math.round(px / 2.0)},${Math.round(pz / 2.0)}`;
+      if (key === prevKey) continue;
+      prevKey = key;
+      let entry = nodeMap.get(key);
+      if (!entry) {
+        entry = { x: px, z: pz, visits: 0, maxW: vr.width, hasMajor: vr.isMajor };
+        nodeMap.set(key, entry);
+      }
+      entry.visits += 1;
+      if (vr.width > entry.maxW) entry.maxW = vr.width;
+      if (vr.isMajor) entry.hasMajor = true;
+    }
+  }
+  const junctionCenters: { x: number; z: number; r: number; yOff: number }[] = [];
+  for (const entry of nodeMap.values()) {
+    if (entry.visits < 2) continue;
+    // Tight flush radius = maxW * 0.51 (zero lollipop bulge outside the road curbs!)
+    const r = Math.min(5.8, Math.max(3.4, entry.maxW * 0.51));
+    const yOff = entry.hasMajor ? 0.495 : 0.415;
+    const existing = junctionCenters.find(j => Math.hypot(j.x - entry.x, j.z - entry.z) < 6.0);
+    if (existing) {
+      existing.r = Math.max(existing.r, r);
+      existing.yOff = Math.max(existing.yOff, yOff);
+    } else {
+      junctionCenters.push({ x: entry.x, z: entry.z, r, yOff });
+    }
+  }
+  // Explicitly smooth the divided-carriageway Y-merge tips at (-18,-66) & (90,-204) with flush tight radii
+  junctionCenters.push(
+    { x: -16, z: -69, r: 5.5, yOff: 0.495 },
+    { x: 90, z: -204, r: 7.2, yOff: 0.495 }
+  );
+  for (const jc of junctionCenters) {
+    roadGroup.add(buildJunctionApronMesh(jc.x, jc.z, jc.r, jc.yOff, terrain, mats.asphaltJunction));
   }
   group.add(roadGroup);
 

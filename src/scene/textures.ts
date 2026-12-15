@@ -26,6 +26,7 @@ export interface MaterialPalette {
   terracottaPath: THREE.MeshStandardMaterial;
   asphalt: THREE.MeshStandardMaterial;
   asphaltMarked: THREE.MeshStandardMaterial;
+  asphaltJunction: THREE.MeshStandardMaterial;
   cycleway: THREE.MeshStandardMaterial;
   footpath: THREE.MeshStandardMaterial;
   fenceMesh: THREE.MeshStandardMaterial;
@@ -574,6 +575,21 @@ function createAsphaltTexture(withLine: boolean) {
   return toTexture(c, 1, 1, true);
 }
 
+function createAsphaltPlainTexture() {
+  const w = 512, h = 512;
+  const [c, ctx] = makeCanvas(w, h);
+  const rand = seededRand(606);
+  ctx.fillStyle = '#2a2e34';
+  ctx.fillRect(0, 0, w, h);
+  for (let i = 0; i < 9000; i++) {
+    const x = rand() * w, y = rand() * h;
+    const g = 34 + Math.floor(rand() * 26);
+    ctx.fillStyle = `rgb(${g},${g + 2},${g + 5})`;
+    ctx.fillRect(x, y, 2.5, 2.5);
+  }
+  return toTexture(c, 1, 1, true);
+}
+
 function createFenceMeshTexture() {
   const w = 128, h = 128;
   const [c, ctx] = makeCanvas(w, h);
@@ -912,6 +928,17 @@ export function createMaterialPalette(): MaterialPalette {
     polygonOffsetUnits: -4
   });
 
+  // Clean seamless curb-less, line-less asphalt for road intersections & Y-merges (zero crossing curbs or Z-fighting!)
+  const asphaltJunction = new THREE.MeshStandardMaterial({
+    map: createAsphaltPlainTexture(),
+    roughness: 0.87,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -6,
+    polygonOffsetUnits: -6
+  });
+
   const cycleway = new THREE.MeshStandardMaterial({
     color: new THREE.Color('#5a5d60'),
     roughness: 0.88,
@@ -1032,6 +1059,7 @@ export function createMaterialPalette(): MaterialPalette {
     terracottaPath,
     asphalt,
     asphaltMarked,
+    asphaltJunction,
     cycleway,
     footpath,
     fenceMesh,
