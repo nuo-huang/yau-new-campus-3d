@@ -295,7 +295,8 @@ function buildGroundSlab(
   yOffset: number,
   thickness: number,
   mat: THREE.Material,
-  useLocalTerrainConform = false
+  useLocalTerrainConform = false,
+  sideMat?: THREE.Material
 ): THREE.Mesh | null {
   if (!ring || ring.length < 3) return null;
   const shape = new THREE.Shape();
@@ -326,9 +327,13 @@ function buildGroundSlab(
       const vx = pos.getX(i);
       const vz = pos.getZ(i);
       pos.setY(i, terrain.getHeight(vx, vz) + yOffset);
-      uv.setXY(i, vx * 0.08, vz * 0.08);
+      // True world-meter UVs for crisp stone tile joints!
+      uv.setXY(i, vx, vz);
     }
     geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    return mesh;
   } else {
     geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
     geo.rotateX(-Math.PI / 2);
@@ -347,11 +352,10 @@ function buildGroundSlab(
       uv.setXY(i, (pos.getX(i) - minX) / spanX, (pos.getZ(i) - minZ) / spanZ);
     }
     geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, sideMat ? [mat, sideMat] : mat);
+    mesh.receiveShadow = true;
+    return mesh;
   }
-
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.receiveShadow = true;
-  return mesh;
 }
 
 /**
@@ -689,7 +693,6 @@ export function buildCampusEnvironment(
 
     const isMajor = road.type === 'primary' || road.type === 'secondary' || road.type === 'tertiary';
     const isVehicular = isMajor || road.type === 'residential' || road.type === 'unclassified' || road.type === 'service' || road.type === 'primary_link';
-    const yOff = isMajor ? 0.34 : isVehicular ? 0.28 : 0.2;
 
     // Photo 7: Curved garden paths inside the central sunken garden spine use warm terracotta-red paving!
     const inCentralGarden =
@@ -698,6 +701,9 @@ export function buildCampusEnvironment(
       midPt[0] < 190 &&
       midPt[1] > 60 &&
       midPt[1] < 360;
+
+    // Strict non-overlapping vertical layering (zero z-fighting between plazas, grey walks, red paths & asphalt!)
+    const yOff = isMajor ? 0.37 : isVehicular ? 0.31 : inCentralGarden ? 0.25 : 0.21;
 
     const mat = isMajor
       ? mats.asphaltMarked
@@ -824,21 +830,22 @@ export function buildCampusEnvironment(
   plazaGroup.add(libUpperPlaza);
 
   // (e) Continuous Walkable Grand Staircases climbing UP from between Library/Museum & Library/History Hall (10.5m) onto the 17.5m Stadium & 图书馆后门 Terrace!
-  // North Corridor Staircase (between Library & Museum at z=-59, climbing UP to Track Stadium terrace!)
   plazaGroup.add(buildGrandStairFlight(264, -59, 10.5, 224, -59, 17.5, 9.5, 28, mats));
-  const northWalk = new THREE.Mesh(makeMeterUVBox(46, 0.45, 10), mats.plazaStone);
-  northWalk.position.set(202, 17.42, -59);
+  const northWalk = new THREE.Mesh(makeMeterUVBox(44, 0.42, 10), mats.plazaStone);
+  northWalk.position.set(203, 17.42, -59);
   northWalk.receiveShadow = true;
   plazaGroup.add(northWalk);
 
-  // South Corridor Staircase (between Library & History Hall at z=115, climbing UP to 图书馆后门 & 延大记忆 terrace!)
+  // South Corridor Staircase (between Library & History Hall at z=115, climbing UP to rear terrace!)
   plazaGroup.add(buildGrandStairFlight(264, 115, 10.5, 224, 115, 17.5, 9.5, 28, mats));
 
-  // Crisp slate-granite promenade connecting 图书馆后门 (x=232, z=22) directly to 延大记忆 (x=201, z=32) and Stadium!
-  const backProm = new THREE.Mesh(makeMeterUVBox(44, 0.42, 22), mats.plazaStone);
-  backProm.position.set(214, 17.42, 25);
-  backProm.receiveShadow = true;
-  plazaGroup.add(backProm);
+  // Crisp narrow stone walkway linking 图书馆后门 landing (x=244, z=22) cleanly to 延大记忆 plaza (x=201, z=32) — NO giant overhanging box!
+  const backLinkGeo = buildRoadRibbonGeometry([[244, 22], [222, 26], [202, 32]], 8.0, terrain, 0.2, false);
+  if (backLinkGeo) {
+    const backLink = new THREE.Mesh(backLinkGeo, mats.plazaStone);
+    backLink.receiveShadow = true;
+    plazaGroup.add(backLink);
+  }
 
   // Crisp white zebra crosswalk right outside East Main Gate across Gongxue North Rd
   const zebraMat = new THREE.MeshStandardMaterial({ color: '#f0eee6', roughness: 0.78 });
@@ -850,12 +857,17 @@ export function buildCampusEnvironment(
   }
   group.add(plazaGroup);
 
-  // 4. Sports Facilities (400m Running Track, Football Pitches, Basketball Courts, High-Terrace Retaining Wall)
+  // 4. Sports Facilities — ALL seated on SOLID 8m yellow-sandstone terrace skirts (ZERO floating edges!)
+  // PLUS real 3D football goalposts, basketball hoops, and stepped amphitheater seating!
   const sportsGroup = new THREE.Group();
+  const whiteGoalMat = new THREE.MeshStandardMaterial({ color: '#f4f4f2', roughness: 0.4, metalness: 0.3 });
+  const rimOrangeMat = new THREE.MeshStandardMaterial({ color: '#d95426', roughness: 0.4 });
+
   for (const sp of data.sports) {
     if (sp.kind === 'track') {
-      const m = buildGroundSlab(sp.ring, sp.holes, terrain, 0.3, 0.55, mats.trackRed, false);
-      if (m) sportsGroup.add(m);
+      // Solid 8.5m sandstone retaining foundation under the entire 400m running track oval -> ZERO floating track edges!
+      const m = buildGroundSlab(sp.ring, sp.holes, terrain, 0.3, 8.5, mats.trackRed, false, mats.sandstone);
+      if (m) { m.castShadow = true; sportsGroup.add(m); }
       const gy = terrain.getHeight(sp.centroid[0], sp.centroid[1]);
       for (const [ox, oz] of [[-55, -75], [55, -75], [-55, 75], [55, 75]]) {
         const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.58, 26, 8), mats.darkSteel);
@@ -867,8 +879,6 @@ export function buildCampusEnvironment(
         head.lookAt(sp.centroid[0], gy, sp.centroid[1]);
         sportsGroup.add(head);
       }
-      // Clean retaining wall along East drop-off of elevated 400m Track Stadium down to Museum,
-      // split cleanly around z=-59 so the North Corridor Staircase walks unobstructed straight up onto the Stadium terrace!
       for (const [zA, zB] of [[-144, -67], [-51, 8]] as [number, number][]) {
         const len = zB - zA;
         const retWall = new THREE.Mesh(makeMeterUVBox(1.5, 7.6, len), mats.sandstone);
@@ -878,14 +888,81 @@ export function buildCampusEnvironment(
         sportsGroup.add(retWall);
       }
     } else if (sp.kind === 'bleachers') {
-      const m = buildGroundSlab(sp.ring, [], terrain, 1.2, 2.2, mats.sandstone, false);
-      if (m) { m.castShadow = true; sportsGroup.add(m); }
+      // Outdoor stepped stone amphitheater seating aligned flush to the SW campus diagonal!
+      const xs = sp.ring.map(p => p[0]), zs = sp.ring.map(p => p[1]);
+      const bw = Math.max(...xs) - Math.min(...xs);
+      const bd = Math.max(...zs) - Math.min(...zs);
+      const gy = terrain.getHeight(sp.centroid[0], sp.centroid[1]);
+      const amph = new THREE.Group();
+      amph.position.set(sp.centroid[0], gy, sp.centroid[1]);
+      amph.rotation.y = Math.PI * 0.18;
+      const tiers = 5;
+      for (let t = 0; t < tiers; t++) {
+        const h = (tiers - t) * 0.34 + 1.4;
+        const step = new THREE.Mesh(
+          makeMeterUVBox(bw * (0.82 - t * 0.05), h, (bd * 0.72) / tiers + 0.1),
+          t % 2 === 0 ? mats.plazaStone : mats.thadPlainStone
+        );
+        step.position.set(0, -1.35 + h * 0.5, -(bd * 0.36) + (t + 0.5) * ((bd * 0.72) / tiers));
+        step.castShadow = true;
+        step.receiveShadow = true;
+        amph.add(step);
+      }
+      sportsGroup.add(amph);
     } else if (sp.sport === 'soccer' || sp.sport === 'futsal') {
-      const m = buildGroundSlab(sp.ring, [], terrain, 0.36, 0.45, mats.turfGreen, false);
+      const m = buildGroundSlab(sp.ring, [], terrain, 0.36, 7.5, mats.turfGreen, false, mats.sandstone);
       if (m) sportsGroup.add(m);
+      // Real 3D white football goalposts at both ends of every pitch!
+      const xs = sp.ring.map(p => p[0]), zs = sp.ring.map(p => p[1]);
+      const pw = Math.max(...xs) - Math.min(...xs), pd = Math.max(...zs) - Math.min(...zs);
+      const gy = terrain.getHeight(sp.centroid[0], sp.centroid[1]) + 0.38;
+      if (Math.max(pw, pd) > 36) {
+        const alongZ = pd >= pw;
+        const offset = (alongZ ? pd : pw) * 0.43;
+        for (const dir of [-1, 1]) {
+          const goal = new THREE.Group();
+          const gx = sp.centroid[0] + (alongZ ? 0 : dir * offset);
+          const gz = sp.centroid[1] + (alongZ ? dir * offset : 0);
+          goal.position.set(gx, gy, gz);
+          if (!alongZ) goal.rotation.y = Math.PI / 2;
+          const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.5, 6), whiteGoalMat);
+          postL.position.set(-3.6, 1.25, 0);
+          const postR = postL.clone();
+          postR.position.x = 3.6;
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 7.36, 6), whiteGoalMat);
+          bar.rotation.z = Math.PI / 2;
+          bar.position.set(0, 2.5, 0);
+          goal.add(postL, postR, bar);
+          sportsGroup.add(goal);
+        }
+      }
     } else {
-      const m = buildGroundSlab(sp.ring, [], terrain, 0.28, 0.38, mats.courtBlue, false);
+      const m = buildGroundSlab(sp.ring, [], terrain, 0.28, 6.5, mats.courtBlue, false, mats.sandstone);
       if (m) sportsGroup.add(m);
+      // Real 3D basketball hoops (pole + backboard + orange rim) on both ends of basketball courts!
+      const xs = sp.ring.map(p => p[0]), zs = sp.ring.map(p => p[1]);
+      const pw = Math.max(...xs) - Math.min(...xs), pd = Math.max(...zs) - Math.min(...zs);
+      const gy = terrain.getHeight(sp.centroid[0], sp.centroid[1]) + 0.3;
+      const alongZ = pd >= pw;
+      const offset = Math.max(pw, pd) * 0.42;
+      for (const dir of [-1, 1]) {
+        const hoop = new THREE.Group();
+        hoop.position.set(
+          sp.centroid[0] + (alongZ ? 0 : dir * offset),
+          gy,
+          sp.centroid[1] + (alongZ ? dir * offset : 0)
+        );
+        if (!alongZ) hoop.rotation.y = Math.PI / 2;
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 3.6, 6), mats.darkSteel);
+        pole.position.set(0, 1.8, dir * 0.6);
+        const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.05, 0.1), whiteGoalMat);
+        board.position.set(0, 3.35, 0);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 12), rimOrangeMat);
+        rim.rotation.x = Math.PI / 2;
+        rim.position.set(0, 3.05, -dir * 0.32);
+        hoop.add(pole, board, rim);
+        sportsGroup.add(hoop);
+      }
     }
   }
   group.add(sportsGroup);
@@ -1004,16 +1081,24 @@ export function buildCampusEnvironment(
       return { minX: minX - 4.5, maxX: maxX + 4.5, minZ: minZ - 4.5, maxZ: maxZ + 4.5 };
     }),
     // Front Central Plaza, Library Upper Plaza & East Gate clear ceremonial corridor
-    { minX: 325, maxX: 528, minZ: -32, maxZ: 78 },
+    { minX: 324, maxX: 528, minZ: -78, maxZ: 120 },
+    // Library Back Door landing & Rear Terrace Stairs clear zone (ZERO trees in plazas or stairs!)
+    { minX: 192, maxX: 270, minZ: -70, maxZ: 126 },
     // Sunken Xuanyuan Avenue clear roadbed
     { minX: 75, maxX: 540, minZ: -228, maxZ: -172 },
     // Zhizhi Garden Pond clear zone
-    { minX: 235, maxX: 312, minZ: -390, maxZ: -318 }
+    { minX: 235, maxX: 312, minZ: -390, maxZ: -318 },
+    // ALL Campus Sculptures, Paifang, Flagpoles & Military Exhibits clear 10m radius!
+    ...data.pois.map(p => ({
+      minX: p.pt[0] - 10,
+      maxX: p.pt[0] + 10,
+      minZ: p.pt[1] - 10,
+      maxZ: p.pt[1] + 10
+    }))
   ];
 
-  const majorRoads = data.roads.filter(
-    r => !r.tunnel && (r.type === 'primary' || r.type === 'secondary' || r.type === 'tertiary' || r.type === 'residential')
-  );
+  // Check ALL roads, footpaths, pedestrian walkways & staircases so NO tree EVER spawns inside a path!
+  const allNonTunnelRoads = data.roads.filter(r => !r.tunnel);
 
   function distToSegmentSq(px: number, pz: number, ax: number, az: number, bx: number, bz: number) {
     const abx = bx - ax, abz = bz - az;
@@ -1030,8 +1115,8 @@ export function buildCampusEnvironment(
     for (const pl of data.plazas) {
       if (pointInPoly(x, z, pl.ring)) return true;
     }
-    for (const r of majorRoads) {
-      const minClearSq = (r.width * 0.5 + 2.4) ** 2;
+    for (const r of allNonTunnelRoads) {
+      const minClearSq = (r.width * 0.5 + 2.2) ** 2;
       for (let i = 1; i < r.pts.length; i++) {
         if (distToSegmentSq(x, z, r.pts[i - 1][0], r.pts[i - 1][1], r.pts[i][0], r.pts[i][1]) < minClearSq) {
           return true;
@@ -1156,7 +1241,20 @@ export function buildCampusEnvironment(
 
   group.add(trunkMesh, mBroad, mPine, mOlive);
 
-  // 9. Instanced Campus Streetlights
+  // 9. Instanced Architectural Double-Arm Campus Streetlights + Mapped Park Benches!
+  const benchGroup = new THREE.Group();
+  for (const [bx, bz] of data.benches) {
+    const gy = terrain.getHeight(bx, bz);
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.14, 0.55), woodMat);
+    seat.position.set(bx, gy + 0.52, bz);
+    seat.castShadow = true;
+    benchGroup.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.45, 0.1), woodMat);
+    back.position.set(bx, gy + 0.82, bz - 0.24);
+    benchGroup.add(back);
+  }
+  group.add(benchGroup);
+
   const lampPts: Vec2[] = [];
   for (const road of data.roads) {
     if (road.bridge || road.tunnel) continue;
@@ -1174,11 +1272,20 @@ export function buildCampusEnvironment(
     if (lampPts.length >= 280) break;
   }
 
-  const poleGeo = new THREE.CylinderGeometry(0.08, 0.14, 7.2, 6);
-  poleGeo.translate(0, 3.6, 0);
-  const bulbGeo = new THREE.SphereGeometry(0.32, 8, 8);
-  bulbGeo.translate(0, 7.3, 0);
-  const glowGeo = new THREE.CircleGeometry(4.0, 12);
+  // Sculpted double-arm boulevard lamppost geometry!
+  const poleShaft = new THREE.CylinderGeometry(0.08, 0.15, 7.6, 6);
+  poleShaft.translate(0, 3.8, 0);
+  const crossArm = new THREE.BoxGeometry(2.2, 0.12, 0.12);
+  crossArm.translate(0, 7.4, 0);
+  const poleGeo = mergeGeometries([poleShaft, crossArm], false)!;
+
+  const bulbL = new THREE.SphereGeometry(0.24, 8, 8);
+  bulbL.translate(-1.05, 7.3, 0);
+  const bulbR = new THREE.SphereGeometry(0.24, 8, 8);
+  bulbR.translate(1.05, 7.3, 0);
+  const bulbGeo = mergeGeometries([bulbL, bulbR], false)!;
+
+  const glowGeo = new THREE.CircleGeometry(4.2, 12);
   glowGeo.rotateX(-Math.PI / 2);
   glowGeo.translate(0, 0.36, 0);
 

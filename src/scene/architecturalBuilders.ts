@@ -729,11 +729,11 @@ function buildHeroLibrary(
   backTitle.rotation.y = -Math.PI / 2;
   g.add(backTitle);
 
-  // Paved landing bridge extending straight from Library Back Door onto the 17.5m rear terrace!
-  const backBridgeGeo = new THREE.BoxGeometry(28, 7.6, 18);
-  normalizeBoxUVs(backBridgeGeo, 28, 7.6, 18);
+  // Paved landing apron extending cleanly from Library Back Door (bounds.minX) onto the 17.5m rear terrace walkway!
+  const backBridgeGeo = new THREE.BoxGeometry(16, 7.6, 16);
+  normalizeBoxUVs(backBridgeGeo, 16, 7.6, 16);
   const backBridge = new THREE.Mesh(backBridgeGeo, mats.plazaStone);
-  backBridge.position.set(backX - 14.0, backDoorY - 3.7, cz);
+  backBridge.position.set(backX - 8.0, backDoorY - 3.7, cz);
   backBridge.receiveShadow = true;
   backBridge.castShadow = true;
   g.add(backBridge);
@@ -1507,7 +1507,10 @@ export function buildCampusBuildings(
     const gy = terrain.getHeight(poi.pt[0], poi.pt[1]);
     if (poi.kind === 'main_gate') {
       hasMainGate = true;
-      const gate = buildMainEastGate(poi.pt, gy, mats, nightLights);
+      // Align East Main Gate dead-center on the true Library -> Flagpole -> Front Central Plaza ceremonial axis (z = 22.2)!
+      const axisGatePt: Vec2 = [496, 22.2];
+      const gateY = terrain.getHeight(axisGatePt[0], axisGatePt[1]);
+      const gate = buildMainEastGate(axisGatePt, gateY, mats, nightLights);
       gate.traverse(obj => {
         if ((obj as THREE.Mesh).isMesh) {
           obj.userData.buildingInfo = gate.userData.buildingInfo;
@@ -1523,7 +1526,7 @@ export function buildCampusBuildings(
   }
 
   if (!hasMainGate) {
-    const pt: Vec2 = [494, 38];
+    const pt: Vec2 = [496, 22.2];
     const gate = buildMainEastGate(pt, terrain.getHeight(pt[0], pt[1]), mats, nightLights);
     group.add(gate);
   }

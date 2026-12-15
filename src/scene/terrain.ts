@@ -37,17 +37,29 @@ interface FlatPad {
 }
 
 /**
- * Photo-calibrated crisp multi-tier terraced terrain for Yan'an University New Campus:
- *   Tier 0 (x > 480):         Gongxue North Rd & East Main Gate street apron    ->  2.0 m
- *   Stairs (x: 480 -> 460):   Grand East Gate Staircase (Photo 2)               ->  2.0 -> 6.5 m
- *   Tier 1 (x: 390..460):     Front Central Plaza / Wenhui / Student Center     ->  6.5 m
- *   Arched Wall + Stairs (x: 390 -> 374): Grand Library Terrace Wall (Photo 1)  ->  6.5 -> 10.5 m
- *   Tier 2 (x: 248..374):     Library Upper Plaza / Flagpole / Library / Museum / History Hall -> 10.5 m
- *   Rear Wall (x: 248 -> 230): Terrace drop behind Library & Museum (Photo 6)   -> 10.5 -> 17.5 m
- *   Tier 3 (x: -10..230):     400m Track Stadium / Second Gate / 4# & 5# Teach  -> 17.5 m
- *   Tier 4 (x: -260..-10):    Central Sunken Garden -> 1# & 2# Teach -> Dining  -> 20.5 -> 25.5 m (SE College Ridge +2.8 m higher!)
- *   Tier 5 (x < -260):        Huiyuan 5#-18# Dormitory High Plateau             -> 31.0 m
- *   North Campus (z < -172):  Sunken Xuanyuan Ave (5.8-10.5m) -> Skybridge at 11.6m -> Sports (11.6m) / Admin (12.8m) -> Wenyuan (20.5m) -> Luxun (25.5m)
+ * Scientifically calibrated multi-tier terraced elevation model for Yan'an University New Campus:
+ *
+ * MAIN CEREMONIAL AXIS (z = 22.2, East -> West):
+ *   x > 480           : Gongxue North Rd & East Main Gate (496, 22.2)        =  2.0 m
+ *   x = 480 -> 462    : East Gate Grand Staircase (Photo 2)                  =  2.0 -> 6.5 m
+ *   x = 390..462      : Front Central Plaza / Wenhui / Student Center        =  6.5 m
+ *   x = 390 -> 374    : Arched Sandstone Retaining Wall + 22 Steps (Photo 1) =  6.5 -> 10.5 m
+ *   x = 248..374      : Library Upper Plaza / Flagpole / Library / Museum / History Hall = 10.5 m
+ *   x = 248 -> 232    : Rear Terrace Retaining Wall + North/South Stairs     = 10.5 -> 17.5 m
+ *   x = 60..232       : 400m Track Stadium / Sports College / Library Back Door / 延大记忆 / Second Gate / 4#-5# Teaching = 17.5 m
+ *
+ * SOUTHWEST DIAGONAL ACADEMIC & LIVING SPINE (u = -(x-93)*0.82 + (z-110)*0.57):
+ *   u = 0..100m       : 4# & 5# Teaching / Second Gate                       = 17.5 m
+ *   u = 160m          : Central Sunken Garden (开学典礼)                     = 20.0 m  (SE College Ridge +2.8m higher!)
+ *   u = 285m          : 1# & 2# Teaching Buildings                           = 23.0 m  (SE College Ridge +2.5m higher!)
+ *   u = 390m          : 解放日报 / 汇苑餐厅 / 西餐厅 / 风味餐厅              = 26.2 m
+ *   u = 480..680m     : 汇苑 5#-18# Dorms stepping up row-by-row             = 29.0 -> 35.5 m
+ *
+ * NORTH CAMPUS (z < -172):
+ *   z = -220..-180    : Sunken Xuanyuan Ave (4.2m East -> 6.2m under bridges -> 14.0m West)
+ *   z = -410..-228    : Sports Center (11.8m) / Admin & Faculty Apt (13.0m) / Zhizhi Pond (11.4m)
+ *   z = -600..-430    : Wenyuan 1#-4# Dorms & Dining                         = 20.5 m
+ *   z < -600          : Literature & Luxun Academy of Arts                   = 24.5 m
  */
 export function createTerrainSystem(
   data: CampusData,
@@ -77,60 +89,76 @@ export function createTerrainSystem(
   }
 
   function computeTerracedCampusHeight(x: number, z: number): number {
-    // 1. Crisp stepped East-to-West architectural terraces (South/Main Campus)
+    // 1. East Ceremonial Core (x >= 200, z >= -172)
     let h = 2.0; // Tier 0: Gongxue North Rd & East Main Gate
-    h += (1 - smoothstep(462, 480, x)) * 4.5; // -> 6.5m Front Central Plaza (Photo 2 stairs!)
-    h += (1 - smoothstep(374, 390, x)) * 4.0; // -> 10.5m Library Upper Plaza (Photo 1 arched retaining wall + 22 steps!)
-    h += (1 - smoothstep(232, 248, x)) * 7.0; // -> 17.5m Stadium / Second Gate / 4#-5# Teaching (Photo 6!)
-    h += (1 - smoothstep(-45, -15, x)) * 5.5; // -> 23.0m 1#-2# Teaching & Colleges
-    h += (1 - smoothstep(-290, -255, x)) * 7.5; // -> 30.5m Huiyuan Dormitory High Plateau
+    h += (1 - smoothstep(462, 480, x)) * 4.5; // -> 6.5m Front Central Plaza (Photo 2)
+    h += (1 - smoothstep(374, 390, x)) * 4.0; // -> 10.5m Library / Museum / History Hall (Photo 1)
+    h += (1 - smoothstep(232, 248, x)) * 7.0; // -> 17.5m Stadium / 延大记忆 / Second Gate / 4#-5# Teaching (Photo 4 & 6)
 
-    // Photo 7: Central sunken garden spine slightly lower than SE College Ridge (建工/石工/外语/历史)
-    if (x > -240 && x < 160 && z > 120 && z < 440) {
-      const seRidge = smoothstep(245, 315, z + x * 0.55);
-      h += seRidge * 2.6;
+    // 2. Southwest Diagonal Academic & Dormitory Spine (climbing SW from Second Gate (93, 110)!)
+    // u = distance SW along the true campus spine direction (-0.82, +0.57)
+    const uSW = -(x - 93) * 0.82 + (z - 110) * 0.57;
+    // vSE = perpendicular distance toward the SE College Ridge (positive = SE toward 建工/石工/外语/历史)
+    const vSE = (x - 93) * 0.57 + (z - 110) * 0.82;
+
+    if (uSW > 55 && z > -40) {
+      // Stepped climb along the SW spine:
+      // 17.5m (4#/5# Teach) -> 20.0m (开学典礼) -> 23.0m (1#/2# Teach) -> 26.2m (Dining) -> 29.0..35.5m (Huiyuan rows!)
+      let swClimb = 0;
+      swClimb += smoothstep(75, 135, uSW) * 2.5;  // -> 20.0m Central Sunken Garden (Photo 7)
+      swClimb += smoothstep(195, 255, uSW) * 3.0; // -> 23.0m 1# & 2# Teaching Buildings
+      swClimb += smoothstep(320, 375, uSW) * 3.2; // -> 26.2m Dining Halls & 解放日报
+      swClimb += smoothstep(415, 475, uSW) * 3.0; // -> 29.2m Huiyuan East Front Row
+      swClimb += smoothstep(480, 660, uSW) * 6.3; // -> 35.5m Huiyuan West Upper Rows (stepped hillside!)
+
+      // Photo 7: SE College Ridge (建工/石工/外语/乡发/历史/经管/马院/政法) sits +2.6m above sunken central garden!
+      const collegeRidgeLift =
+        smoothstep(35, 95, vSE) * (1 - smoothstep(360, 440, uSW)) * 2.6;
+
+      // Keep the Main 400m Track Stadium (z < 20) flat at 17.5m
+      const swMask = smoothstep(-25, 45, z);
+      h += (swClimb + collegeRidgeLift) * swMask;
     }
 
-    // 2. North Campus (z < -172)
+    // 3. North Campus (z < -172)
     const isNorthWeight = 1 - smoothstep(-226, -172, z);
     if (isNorthWeight > 0.001) {
-      // North Terrace A: Sports Center (11.6m) & Admin/Faculty (12.8m)
-      let northH = 11.6 + (1 - smoothstep(330, 385, x)) * 1.2;
-      // Step down to Gongxue North Rd on far east (x > 484)
-      northH -= smoothstep(478, 514, x) * 9.4;
-      // North Terrace B: Wenyuan Dorms 1#-4# & Wenyuan Dining (z < -420)
-      northH += (1 - smoothstep(-475, -410, z)) * 8.2;
-      // North Terrace C: Luxun Academy of Arts (z < -595)
-      northH += (1 - smoothstep(-645, -585, z)) * 5.2;
-
+      let northH = 11.8 + (1 - smoothstep(335, 385, x)) * 1.2; // Sports Center 11.8m, Admin/Faculty 13.0m
+      northH -= smoothstep(478, 514, x) * 9.6; // Step down to Gongxue North Rd (2.2m)
+      northH += (1 - smoothstep(-475, -410, z)) * 7.8; // -> ~20.5m Wenyuan Dorms & Dining
+      northH += (1 - smoothstep(-645, -585, z)) * 4.2; // -> ~24.8m Literature & Luxun Art Academy
       h = h * (1 - isNorthWeight) + northH * isNorthWeight;
     }
 
-    // 3. Carved sunken corridor for Xuanyuan Ave (轩辕大道, z around -202, x in [70, 540])
+    // 4. Sunken Xuanyuan Avenue road corridor (z around -202, x in [65, 545])
     const roadZDist = Math.abs(z + 202);
     if (roadZDist < 32 && x > 65 && x < 545) {
       const roadCut = (1 - smoothstep(10, 30, roadZDist)) * smoothstep(65, 115, x);
-      const roadBedTarget = 5.6 + (1 - smoothstep(140, 480, x)) * 4.8;
+      const roadBedTarget = 4.5 + (1 - smoothstep(120, 500, x)) * 9.0; // ~6.2m under skybridges (x=358), 13.5m far West
       h = h * (1 - roadCut) + roadBedTarget * roadCut;
     }
 
-    // 4. Sunken Zhizhi Garden reflective pond basin north of Admin Building (x~270, z~-354)
+    // 5. Sunken Zhizhi Garden Pond basin north of Admin Building (x~270, z~-354)
     const pondDist = Math.hypot((x - 270) / 36, (z + 354) / 28);
     if (pondDist < 1.2) {
-      h -= (1 - smoothstep(0.4, 1.15, pondDist)) * 1.8;
+      h -= (1 - smoothstep(0.4, 1.15, pondDist)) * 1.6;
     }
 
     return h;
   }
 
-  // Exact flat pads for hero buildings & plazas so zero buildings tilt or clip
+  // Exact flat pads for hero buildings, plazas & sports fields
   const pads: FlatPad[] = [
+    // East Main Gate street apron (centered on true ceremonial axis z=22.2!)
+    { cx: 498, cz: 22, rx: 16, rz: 44, blend: 7, targetY: 2.0 },
     // Front Central Plaza (Photo 1 & 2) — flat 6.5m
-    { cx: 426, cz: 22, rx: 32, rz: 46, blend: 8, targetY: 6.5 },
+    { cx: 426, cz: 22, rx: 34, rz: 48, blend: 8, targetY: 6.5 },
     // Library Upper Plaza + Flagpole (Photo 1 & 3) — flat 10.5m
-    { cx: 350, cz: 22, rx: 22, rz: 85, blend: 7, targetY: 10.5 },
-    // East Main Gate street apron — flat 2.0m
-    { cx: 498, cz: 36, rx: 16, rz: 42, blend: 7, targetY: 2.0 }
+    { cx: 350, cz: 22, rx: 24, rz: 90, blend: 7, targetY: 10.5 },
+    // Main 400m Track Stadium + Both Grandstands (Sports College & East Bleachers) — unified flat 17.5m pad!
+    { cx: 156, cz: -72, rx: 78, rz: 96, blend: 16, targetY: 17.5 },
+    // 延大记忆 + Second Gate (1941) level terrace — flat 17.5m
+    { cx: 150, cz: 72, rx: 68, rz: 48, blend: 14, targetY: 17.5 }
   ];
 
   for (const b of data.buildings) {
@@ -148,13 +176,15 @@ export function createTerrainSystem(
     if (b.heroType === 'library' || b.heroType === 'museum') targetY = 10.5;
     else if (b.heroType === 'wenhui' || b.heroType === 'student_center') targetY = 6.5;
     else if (b.heroType === 'info_tower') targetY = 8.0;
-    else if (b.heroType === 'sports_center') targetY = 11.6;
-    else if (b.heroType === 'admin') targetY = 12.8;
+    else if (b.heroType === 'sports_center') targetY = 11.8;
+    else if (b.heroType === 'admin') targetY = 13.0;
+    else if (b.heroType === 'grandstand') targetY = 17.5;
 
     pads.push({ cx, cz, rx, rz, blend: 10, targetY });
   }
 
   for (const sp of data.sports) {
+    if (sp.kind === 'track' || sp.kind === 'bleachers') continue; // main track already covered by unified 17.5m stadium pad!
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const [px, pz] of sp.ring) {
       if (px < minX) minX = px; if (px > maxX) maxX = px;
@@ -162,11 +192,10 @@ export function createTerrainSystem(
     }
     const cx = (minX + maxX) * 0.5;
     const cz = (minZ + maxZ) * 0.5;
-    const rx = Math.max(12, (maxX - minX) * 0.5 + 5);
-    const rz = Math.max(12, (maxZ - minZ) * 0.5 + 5);
-    const isMainTrack = Math.hypot(cx - 120, cz + 72) < 95;
-    const targetY = isMainTrack ? 17.5 : computeTerracedCampusHeight(cx, cz);
-    pads.push({ cx, cz, rx, rz, blend: 12, targetY });
+    const rx = Math.max(10, (maxX - minX) * 0.5 + 4);
+    const rz = Math.max(10, (maxZ - minZ) * 0.5 + 4);
+    const isMainPitch = Math.hypot(cx - 160, cz + 72) < 95;
+    pads.push({ cx, cz, rx, rz, blend: 12, targetY: isMainPitch ? 17.5 : computeTerracedCampusHeight(cx, cz) });
   }
 
   function computeRawHeight(x: number, z: number): number {
@@ -202,7 +231,6 @@ export function createTerrainSystem(
     return graded * (1 - blend) + (realDemRelative + farRidge) * blend;
   }
 
-  // High-resolution 320x320 heightfield (10.6m cell)
   const size = 3400;
   const half = size * 0.5;
   const segments = 320;
@@ -249,7 +277,6 @@ export function createTerrainSystem(
   const norm = geo.attributes.normal as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
 
-  // Natural muted grass & vegetated Yan'an hill colors (never neon cartoon green!)
   const cCampusLawn = new THREE.Color('#4a6e38');
   const cCampusLush = new THREE.Color('#5f7d42');
   const cTerraceSlope = new THREE.Color('#6b7f48');
@@ -270,17 +297,11 @@ export function createTerrainSystem(
 
     if (inCampus) {
       tmpColor.copy(cCampusLawn).lerp(cCampusLush, noise);
-      if (slope > 0.04) {
-        tmpColor.lerp(cTerraceSlope, clamp((slope - 0.04) * 5, 0, 0.7));
-      }
-      if (slope > 0.16) {
-        tmpColor.lerp(cLoessCliff, clamp((slope - 0.16) * 4, 0, 0.55));
-      }
+      if (slope > 0.04) tmpColor.lerp(cTerraceSlope, clamp((slope - 0.04) * 5, 0, 0.7));
+      if (slope > 0.16) tmpColor.lerp(cLoessCliff, clamp((slope - 0.16) * 4, 0, 0.55));
     } else if (dOut < 160) {
       tmpColor.copy(cPlateauGrass).lerp(cCampusLush, 0.35 + noise * 0.3);
-      if (slope > 0.08) {
-        tmpColor.lerp(cLoessCliff, clamp((slope - 0.08) * 5, 0, 0.65));
-      }
+      if (slope > 0.08) tmpColor.lerp(cLoessCliff, clamp((slope - 0.08) * 5, 0, 0.65));
     } else {
       const hBlend = clamp((y + 35) / 115, 0, 1);
       tmpColor.copy(cValleyFloor).lerp(cLoessHill, hBlend * 0.78 + noise * 0.22);

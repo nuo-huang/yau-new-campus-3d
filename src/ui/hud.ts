@@ -212,7 +212,7 @@ export function createHudController(
   }
   const pins: PinItem[] = [];
   const labelTargets: { name: string; x: number; z: number; h: number; stopId?: string }[] = [
-    { name: '延安大学正校门', x: 494, z: 38, h: 12, stopId: 'main_gate' },
+    { name: '延安大学正校门', x: 496, z: 22, h: 11, stopId: 'main_gate' },
     { name: '图书馆', x: 294, z: 22, h: 32, stopId: 'library' },
     { name: '校史馆', x: 274, z: 145, h: 22, stopId: 'library' },
     { name: '博物馆', x: 287, z: -105, h: 24, stopId: 'library' },
