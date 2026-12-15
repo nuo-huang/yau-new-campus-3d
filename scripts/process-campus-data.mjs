@@ -374,6 +374,7 @@ for (const w of wayMap.values()) {
   roads.push({
     id: 'w' + w.id,
     type: hw,
+    footway: w.tags.footway || null,
     name: w.tags.name || '',
     width: widthMap[hw] || 4.0,
     bridge: w.tags.bridge === 'yes',

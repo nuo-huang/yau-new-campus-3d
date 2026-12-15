@@ -194,10 +194,11 @@ export function createTerrainSystem(
   const pads: FlatPad[] = [
     // East Main Gate street apron (centered on true ceremonial axis z=22.2!)
     { cx: 498, cz: 22, rx: 16, rz: 44, blend: 6, targetY: 2.0 },
-    // Front Central Plaza (Photo 1 & 2) — flat 6.5m
+    // Front Central Plaza + 文汇讲堂 courtyard (Photo 1 & 2) — flat 6.5m
     { cx: 426, cz: 22, rx: 34, rz: 48, blend: 7, targetY: 6.5 },
-    // Library Upper Plaza + Flagpole (Photo 1 & 3) — flat 10.5m
-    { cx: 350, cz: 22, rx: 24, rz: 90, blend: 6, targetY: 10.5 },
+    { cx: 434, cz: -98, rx: 38, rz: 66, blend: 7, targetY: 6.5 },
+    // Library Upper Plaza + Flagpole + North Ceremonial Plaza leading straight to Twin Skybridges (z=-174) — flat 10.5m!
+    { cx: 352, cz: -28, rx: 28, rz: 144, blend: 6, targetY: 10.5 },
     // Rear Promenade (w1454957658 at x=247 & Library Back Door) — crisp flat 14.8m intermediate terrace!
     { cx: 249, cz: 22, rx: 6, rz: 145, blend: 4.5, targetY: 14.8 },
     // Main 400m Track Stadium + Both Grandstands (体育学院 East & Rostrum West) — flat 17.5m pad (trimmed cleanly inside ring road!)
@@ -241,6 +242,22 @@ export function createTerrainSystem(
     const rz = Math.max(10, (maxZ - minZ) * 0.5 + 4);
     const isMainPitch = Math.hypot(cx - 160, cz + 72) < 95;
     pads.push({ cx, cz, rx, rz, blend: 12, targetY: isMainPitch ? 17.5 : computeTerracedCampusHeight(cx, cz) });
+  }
+
+  // Flat terrain pads for ALL 15 OSM Plazas (including 《解放日报》报纸广场 r19874052, 汇苑/餐厅广场, etc.)
+  // Guarantees ZERO sloped grass poking through ANY campus plaza!
+  for (const pl of data.plazas) {
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (const [px, pz] of pl.ring) {
+      if (px < minX) minX = px; if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
+    }
+    const cx = (minX + maxX) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const rx = Math.max(6, (maxX - minX) * 0.5 + 2.5);
+    const rz = Math.max(6, (maxZ - minZ) * 0.5 + 2.5);
+    const targetY = computeTerracedCampusHeight(cx, cz);
+    pads.push({ cx, cz, rx, rz, blend: 9, targetY });
   }
 
   function computeRawHeight(x: number, z: number): number {

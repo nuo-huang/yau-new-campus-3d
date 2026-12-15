@@ -61,6 +61,7 @@ export interface BuildingData {
 export interface RoadData {
   id: string;
   type: string;
+  footway?: string | null;
   name: string;
   width: number;
   bridge: boolean;

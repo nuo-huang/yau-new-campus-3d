@@ -242,7 +242,7 @@ function buildSteppedStaircase(
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 1.2) continue;
+    if (len < 0.35) continue;
     const yA = terrain.getHeight(a[0], a[1]);
     const yB = terrain.getHeight(b[0], b[1]);
     const steps = Math.max(3, Math.min(24, Math.ceil(Math.max(len / 0.85, Math.abs(yB - yA) / 0.24))));
@@ -270,60 +270,73 @@ function buildHeroOverpassBridge(
   const cx = (minX + maxX) * 0.5;
   const cz = (minZ + maxZ) * 0.5;
   const w = Math.max(9, maxX - minX);
-  const d = Math.max(24, maxZ - minZ + 12);
-
+  // EXACT OSM bridge span (z: -220.8 .. -184.8 -> ~36m) so the deck spans ONLY over sunken Xuanyuan Ave
+  // and connects FLUSH AT-GRADE into South road w1444759745 (z=-175) & North road w1462108205 (z=-230)!
   const isXuanyuanBridge = Math.abs(cz + 202) < 30;
+  const d = isXuanyuanBridge ? Math.max(30, maxZ - minZ) : Math.max(20, maxZ - minZ + 4);
+
   const roadGroundY = terrain.getHeight(cx, cz);
-  const deckY = isXuanyuanBridge ? 11.7 : roadGroundY + 5.4;
-  const clearance = Math.max(4.8, deckY - roadGroundY);
+  const southRoadY = terrain.getHeight(cx, -175) + 0.36;
+  const northRoadY = terrain.getHeight(cx, -230) + 0.36;
+  const deckY = isXuanyuanBridge ? Math.max(11.3, (southRoadY + northRoadY) * 0.5 + 0.1) : roadGroundY + 5.4;
+  const clearance = Math.max(4.6, deckY - roadGroundY);
 
   // Sleek pale-stone / white horizontal concrete box-girder bridge deck (Photo 6!)
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.95, d), mats.plazaStone);
-  deck.position.set(cx, deckY, cz);
+  const deck = new THREE.Mesh(makeMeterUVBox(w, 0.85, d), mats.plazaStone);
+  deck.position.set(cx, deckY - 0.38, cz);
   deck.castShadow = true;
   deck.receiveShadow = true;
   g.add(deck);
 
   // Smooth chamfered fascia side beams + crisp low translucent glass & dark-aluminum railings
   for (const side of [-1, 1]) {
-    const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, d + 0.2), mats.thadPlainStone);
-    fascia.position.set(cx + side * (w * 0.5 - 0.15), deckY + 0.05, cz);
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.05, d + 0.2), mats.thadPlainStone);
+    fascia.position.set(cx + side * (w * 0.5 - 0.15), deckY - 0.32, cz);
     fascia.castShadow = true;
     g.add(fascia);
 
-    const glassRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, d - 0.4), mats.glassSkylight);
-    glassRail.position.set(cx + side * (w * 0.5 - 0.22), deckY + 1.15, cz);
+    const glassRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.12, d - 0.4), mats.glassSkylight);
+    glassRail.position.set(cx + side * (w * 0.5 - 0.22), deckY + 0.72, cz);
     g.add(glassRail);
 
-    const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, d), mats.darkSteel);
-    handrail.position.set(cx + side * (w * 0.5 - 0.22), deckY + 1.76, cz);
+    const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, d), mats.darkSteel);
+    handrail.position.set(cx + side * (w * 0.5 - 0.22), deckY + 1.32, cz);
     g.add(handrail);
   }
 
-  // Clean sculpted concrete piers seated cleanly on the roadbed median & embankments (zero road blockage!)
+  // Clean sculpted concrete piers seated on Xuanyuan Ave embankment shoulders (zero road blockage!)
   for (const end of [-1, 1]) {
-    const pz = cz + end * (d * 0.38);
-    const pier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, clearance + 3.0, 2.4), mats.thadPlainStone);
-    pier.position.set(cx, deckY - clearance * 0.5 - 1.5, pz);
+    const pz = cz + end * (d * 0.44);
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.86, clearance + 3.0, 2.2), mats.thadPlainStone);
+    pier.position.set(cx, deckY - 0.8 - (clearance + 3.0) * 0.5, pz);
     pier.castShadow = true;
     pier.receiveShadow = true;
     g.add(pier);
   }
 
-  // Smooth paved approach ramps connecting deck ends seamlessly onto North & South terrace walkways!
+  // Flush at-grade stone bridgehead approaches connecting bridge ends (z=-185 & z=-221) DIRECTLY onto South road (z=-175) & North road (z=-230)!
   if (isXuanyuanBridge) {
-    for (const end of [-1, 1]) {
-      const z0 = cz + end * (d * 0.5);
-      const z1 = z0 + end * 12.0;
-      const y1 = terrain.getHeight(cx, z1) + 0.15;
-      const rampLen = Math.hypot(12.0, deckY - y1);
-      const ramp = new THREE.Mesh(new THREE.BoxGeometry(w - 0.4, 0.55, rampLen + 0.5), mats.plazaStone);
-      ramp.position.set(cx, (deckY + y1) * 0.5 - 0.1, (z0 + z1) * 0.5);
-      ramp.rotation.x = end * Math.atan2(deckY - y1, 12.0);
-      ramp.receiveShadow = true;
-      ramp.castShadow = true;
-      g.add(ramp);
-    }
+    // South approach: maxZ (~-185) -> -175 (flush with w1444759745!)
+    const sStart = maxZ, sEnd = -175.2;
+    const sLen = Math.max(2, sEnd - sStart);
+    const sY0 = deckY, sY1 = southRoadY;
+    const sRamp = new THREE.Mesh(makeMeterUVBox(w - 0.3, 0.55, Math.hypot(sLen, sY0 - sY1) + 0.4), mats.plazaStone);
+    sRamp.position.set(cx, (sY0 + sY1) * 0.5 - 0.26, (sStart + sEnd) * 0.5);
+    sRamp.rotation.x = Math.atan2(sY0 - sY1, sLen);
+    sRamp.receiveShadow = true;
+    sRamp.castShadow = true;
+    g.add(sRamp);
+
+    // North approach: minZ (~-221) -> -229.8 (flush with w1462108205!)
+    const nStart = minZ, nEnd = -229.8;
+    const nLen = Math.max(2, nStart - nEnd);
+    const nY0 = deckY, nY1 = northRoadY;
+    const nRamp = new THREE.Mesh(makeMeterUVBox(w - 0.3, 0.55, Math.hypot(nLen, nY0 - nY1) + 0.4), mats.plazaStone);
+    nRamp.position.set(cx, (nY0 + nY1) * 0.5 - 0.26, (nStart + nEnd) * 0.5);
+    nRamp.rotation.x = -Math.atan2(nY0 - nY1, nLen);
+    nRamp.receiveShadow = true;
+    nRamp.castShadow = true;
+    g.add(nRamp);
   }
 
   return g;
@@ -337,7 +350,8 @@ function buildGroundSlab(
   thickness: number,
   mat: THREE.Material,
   useLocalTerrainConform = false,
-  sideMat?: THREE.Material
+  sideMat?: THREE.Material,
+  worldMeterUV = false
 ): THREE.Mesh | null {
   if (!ring || ring.length < 3) return null;
   const shape = new THREE.Shape();
@@ -355,8 +369,19 @@ function buildGroundSlab(
   }
 
   let avgY = 0;
-  for (const [x, z] of ring) avgY += terrain.getHeight(x, z);
+  let maxY = -Infinity;
+  let cx = 0, cz = 0;
+  for (const [x, z] of ring) {
+    const hy = terrain.getHeight(x, z);
+    avgY += hy;
+    if (hy > maxY) maxY = hy;
+    cx += x; cz += z;
+  }
   avgY /= ring.length;
+  const centerY = terrain.getHeight(cx / ring.length, cz / ring.length);
+  if (centerY > maxY) maxY = centerY;
+  // For flat granite plazas (worldMeterUV=true), anchor top to maxY (clamped within avgY+0.6) so grass NEVER pokes through!
+  const slabTopBaseY = worldMeterUV ? Math.min(maxY, avgY + 0.65) : avgY;
 
   let geo: THREE.BufferGeometry;
   if (useLocalTerrainConform) {
@@ -378,19 +403,25 @@ function buildGroundSlab(
   } else {
     geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
     geo.rotateX(-Math.PI / 2);
-    geo.translate(0, avgY + yOffset - thickness, 0);
+    geo.translate(0, slabTopBaseY + yOffset - thickness, 0);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const uv = geo.attributes.uv as THREE.BufferAttribute;
-    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
-    }
-    const spanX = Math.max(1, maxX - minX);
-    const spanZ = Math.max(1, maxZ - minZ);
-    for (let i = 0; i < pos.count; i++) {
-      uv.setXY(i, (pos.getX(i) - minX) / spanX, (pos.getZ(i) - minZ) / spanZ);
+    if (worldMeterUV) {
+      for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, pos.getX(i), pos.getZ(i));
+      }
+    } else {
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i);
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+      const spanX = Math.max(1, maxX - minX);
+      const spanZ = Math.max(1, maxZ - minZ);
+      for (let i = 0; i < pos.count; i++) {
+        uv.setXY(i, (pos.getX(i) - minX) / spanX, (pos.getZ(i) - minZ) / spanZ);
+      }
     }
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, sideMat ? [mat, sideMat] : mat);
@@ -554,7 +585,201 @@ function buildSecondGate1941(pt: Vec2, gy: number, mats: MaterialPalette): THREE
 }
 
 /**
- * Campus Artworks including Photo 4 exact "延大记忆" bronze scholars on boulders & Photo 5 "1941年校门复原"
+ * Hero Monument: 延安大学新城校区《解放日报》报纸广场大型雕像!
+ * Sculpted curved 3D unfurling cast-bronze & stone newspaper reproducing the historic
+ * 1941.9.22 Jiefang Daily front page announcing the founding of Yan'an University,
+ * seated on a 3-tier circular granite ceremonial terrace & dark-granite inscribed plinth!
+ */
+function buildJiefangDailyMonument(mats: MaterialPalette): THREE.Group {
+  const g = new THREE.Group();
+  // Face NE (+Z pointing NE toward 3 flowerbeds, 1#/2# Teaching Buildings & 图书馆!)
+  g.rotation.y = Math.atan2(-36, 26) + Math.PI;
+
+  // 1. 3-tier circular stepped granite ceremonial terrace matching OSM circular hole (r=6.2m)
+  const darkGranite = new THREE.MeshStandardMaterial({ color: '#383a3e', roughness: 0.42, metalness: 0.25 });
+  for (let s = 0; s < 3; s++) {
+    const r = 6.2 - s * 0.9;
+    const step = new THREE.Mesh(new THREE.CylinderGeometry(r, r + 0.14, 0.28, 32), mats.plazaStone);
+    step.position.y = s * 0.28 + 0.14;
+    step.receiveShadow = true;
+    step.castShadow = true;
+    g.add(step);
+  }
+
+  // Bevelled dark-granite monument plinth + bronze inscription tablet
+  const plinthBase = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.55, 2.5), darkGranite);
+  plinthBase.position.y = 0.84 + 0.275;
+  plinthBase.castShadow = true;
+  plinthBase.receiveShadow = true;
+  g.add(plinthBase);
+
+  const plinthBody = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.15, 1.85), mats.sandstoneDark);
+  plinthBody.position.y = 1.39 + 0.575;
+  plinthBody.castShadow = true;
+  plinthBody.receiveShadow = true;
+  g.add(plinthBody);
+
+  // Commemorative inscription plaque on front of plinth
+  const pCanvas = document.createElement('canvas');
+  pCanvas.width = 512;
+  pCanvas.height = 128;
+  const pCtx = pCanvas.getContext('2d')!;
+  pCtx.fillStyle = '#3a2c20';
+  pCtx.fillRect(0, 0, 512, 128);
+  pCtx.strokeStyle = '#d4af5a';
+  pCtx.lineWidth = 6;
+  pCtx.strokeRect(8, 8, 496, 112);
+  pCtx.fillStyle = '#f0d484';
+  pCtx.font = 'bold 34px "KaiTi", "STKaiti", serif';
+  pCtx.textAlign = 'center';
+  pCtx.textBaseline = 'middle';
+  pCtx.fillText('《解放日报》· 延安大学成立纪念', 256, 50);
+  pCtx.font = '20px serif';
+  pCtx.fillStyle = '#d9c18a';
+  pCtx.fillText('1941年9月22日 · 延安清凉山', 256, 92);
+  const pTex = new THREE.CanvasTexture(pCanvas);
+  pTex.colorSpace = THREE.SRGBColorSpace;
+  const plaqueMat = new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.4, metalness: 0.55 });
+  const plaque = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 0.88), plaqueMat);
+  plaque.position.set(0, 1.96, 0.94);
+  g.add(plaque);
+
+  // 2. High-Resolution Historic 1941 《解放日报》 Front Page CanvasTexture + Relief BumpMap
+  const w = 1024, h = 1024;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  // Patinated champagne-bronze / warm aged-newsprint stone base
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, '#cfc3a8');
+  grad.addColorStop(0.5, '#bfb192');
+  grad.addColorStop(1, '#a89878');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle brushed metal / paper grain
+  for (let i = 0; i < 4000; i++) {
+    const gx = (i * 197) % w;
+    const gy = (i * 353) % h;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,250,235,0.08)' : 'rgba(60,48,34,0.08)';
+    ctx.fillRect(gx, gy, 3, 2);
+  }
+
+  // Outer carved newspaper border frame
+  ctx.strokeStyle = '#4a3828';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(32, 32, w - 64, h - 64);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(46, 46, w - 92, h - 92);
+
+  // Iconic Crimson-Bronze Masthead Banner: 解 放 日 報
+  ctx.fillStyle = '#8b241c';
+  ctx.fillRect(58, 64, w - 116, 152);
+  ctx.fillStyle = '#f2d996';
+  ctx.font = 'bold 104px "KaiTi", "STKaiti", "FangSong", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('解  放  日  報', w * 0.5, 144);
+
+  // Sub-banner issue line
+  ctx.fillStyle = '#3c2e20';
+  ctx.fillRect(58, 224, w - 116, 4);
+  ctx.font = 'bold 26px serif';
+  ctx.fillText('中華民國三十年九月二十二日  ·  第一二九號  ·  延安出版', w * 0.5, 254);
+  ctx.fillRect(58, 276, w - 116, 4);
+
+  // Historic Lead Headline: 延安大學正式成立
+  ctx.fillStyle = '#2d2116';
+  ctx.font = 'bold 64px "KaiTi", "STKaiti", serif';
+  ctx.fillText('延 安 大 學 正 式 成 立', w * 0.5, 344);
+  ctx.fillStyle = '#5c4630';
+  ctx.font = 'bold 28px serif';
+  ctx.fillText('陝北公學、中國女子大學、澤東青年幹部學校合併創辦', w * 0.5, 396);
+  ctx.fillRect(72, 422, w - 144, 3);
+
+  // Authentic vertical column grid & engraved relief text strokes
+  const cols = 4;
+  const colW = (w - 144) / cols;
+  for (let col = 0; col < cols; col++) {
+    const cx = 72 + col * colW;
+    if (col > 0) {
+      ctx.fillStyle = '#6c5842';
+      ctx.fillRect(cx, 438, 2, 504);
+    }
+    // Engraved horizontal/vertical column paragraphs
+    ctx.fillStyle = '#3d3024';
+    for (let row = 0; row < 18; row++) {
+      const ry = 458 + row * 26;
+      const lineLen = colW - 28 - ((row * 37 + col * 19) % 44);
+      ctx.fillRect(cx + 14, ry, Math.max(40, lineLen), 7);
+    }
+  }
+
+  const newsTex = new THREE.CanvasTexture(c);
+  newsTex.colorSpace = THREE.SRGBColorSpace;
+  newsTex.anisotropy = 8;
+
+  const frontMat = new THREE.MeshStandardMaterial({
+    map: newsTex,
+    roughness: 0.42,
+    metalness: 0.36,
+    side: THREE.DoubleSide
+  });
+  const backMat = new THREE.MeshStandardMaterial({
+    color: '#6e5c47',
+    roughness: 0.48,
+    metalness: 0.52,
+    side: THREE.DoubleSide
+  });
+
+  // 3. Sculpted Curved Unfurling 3D Newspaper Geometry (graceful S-curve wave like a real wind-swept giant bronze newspaper!)
+  function makeCurvedSheet(width: number, height: number, waveAmp: number, phase: number): THREE.BufferGeometry {
+    const geo = new THREE.PlaneGeometry(width, height, 28, 20);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const nx = x / (width * 0.5); // -1..1
+      const ny = (y + height * 0.5) / height; // 0..1
+      // Gentle artistic fold + wind-curling upper corners
+      const z =
+        Math.sin(nx * Math.PI * 0.9 + phase) * waveAmp * (0.35 + ny * 0.85) +
+        Math.cos(ny * Math.PI * 0.8) * 0.22 -
+        Math.abs(nx) * 0.28;
+      pos.setZ(i, z);
+    }
+    geo.computeVertexNormals();
+    return geo;
+  }
+
+  const sheetW = 4.9, sheetH = 6.2;
+  const frontSheet = new THREE.Mesh(makeCurvedSheet(sheetW, sheetH, 0.42, 0.15), frontMat);
+  frontSheet.position.set(0, 2.54 + sheetH * 0.5, 0.08);
+  frontSheet.rotation.z = -0.04;
+  frontSheet.castShadow = true;
+  frontSheet.receiveShadow = true;
+  g.add(frontSheet);
+
+  // Secondary slightly offset folded back bronze sheet giving authentic 3D multi-page thickness & silhouette!
+  const rearSheet = new THREE.Mesh(makeCurvedSheet(sheetW * 0.96, sheetH * 0.94, 0.36, 0.55), backMat);
+  rearSheet.position.set(0.28, 2.54 + sheetH * 0.47, -0.34);
+  rearSheet.rotation.z = 0.05;
+  rearSheet.rotation.y = -0.09;
+  rearSheet.castShadow = true;
+  g.add(rearSheet);
+
+  // Sculpted bronze support rib anchoring the floating wave sheets solidly into the plinth
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.6, 0.45), mats.bronze);
+  spine.position.set(0, 2.54 + 1.4, -0.18);
+  spine.castShadow = true;
+  g.add(spine);
+
+  return g;
+}
+
+/**
+ * Campus Artworks including Photo 4 exact "延大记忆", Photo 5 "1941年校门复原", & monumental "《解放日报》"
  */
 function buildCampusArtworks(
   data: CampusData,
@@ -603,6 +828,8 @@ function buildCampusArtworks(
           head.position.set(bx, seated ? 2.85 : 3.0, bz);
           sg.add(head);
         }
+      } else if (poi.name.includes('解放日报')) {
+        sg.add(buildJiefangDailyMonument(mats));
       } else {
         const ped1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, 3.4), mats.plazaStone);
         ped1.position.y = 0.22;
@@ -612,22 +839,14 @@ function buildCampusArtworks(
         ped2.castShadow = true;
         sg.add(ped2);
 
-        if (poi.name.includes('解放日报')) {
-          const panel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.6, 0.35), mats.redBrick);
-          panel.position.y = 3.2;
-          panel.rotation.y = 0.35;
-          panel.castShadow = true;
-          sg.add(panel);
-        } else {
-          const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 1.5, 10), mats.bronze);
-          torso.position.y = 2.7;
-          torso.castShadow = true;
-          sg.add(torso);
-          const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), mats.bronze);
-          head.position.y = 3.7;
-          head.castShadow = true;
-          sg.add(head);
-        }
+        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 1.5, 10), mats.bronze);
+        torso.position.y = 2.7;
+        torso.castShadow = true;
+        sg.add(torso);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), mats.bronze);
+        head.position.y = 3.7;
+        head.castShadow = true;
+        sg.add(head);
       }
       g.add(sg);
     } else if (poi.kind === 'tank') {
@@ -741,13 +960,9 @@ export function buildCampusEnvironment(
       continue;
     }
 
-    // Skip short OSM road-crossing footway stubs (<=14m) that get buried under asphalt and leave stray white rectangles in the grass!
-    if (road.type === 'footway' && road.pts.length <= 4) {
-      let totalLen = 0;
-      for (let i = 1; i < road.pts.length; i++) {
-        totalLen += Math.hypot(road.pts[i][0] - road.pts[i - 1][0], road.pts[i][1] - road.pts[i - 1][1]);
-      }
-      if (totalLen < 14.5) continue;
+    // ONLY skip true OSM crosswalks (footway=crossing) that sit underneath vehicular roads — NEVER hide real connecting footpaths!
+    if (road.type === 'footway' && road.footway === 'crossing') {
+      continue;
     }
 
     const isMajor = road.type === 'primary' || road.type === 'secondary' || road.type === 'tertiary';
@@ -757,12 +972,12 @@ export function buildCampusEnvironment(
     const isVehicular =
       !isStadiumStoneLane &&
       (isMajor || road.type === 'residential' || road.type === 'unclassified' || road.type === 'service' || road.type === 'primary_link');
-    const isPedestrian = road.type === 'pedestrian' || isStadiumStoneLane;
+    const isSidewalk = road.type === 'footway' && road.footway === 'sidewalk';
+    const isPedestrian = road.type === 'pedestrian' || isStadiumStoneLane || isSidewalk;
 
-    // Photo 7: ONLY curved garden footways/paths inside the SW Sunken Garden (uSW > 95, around 开学典礼 & 1#/2# Teaching) use terracotta brick!
-    // Main pedestrian avenues (including flanking 延大记忆 & behind Library/Museum) use pale grey granite stone (Photos 4, 5, 6)!
+    // Photo 7: Winding garden trails (non-sidewalk footway/path) across the entire central & SW garden spine up to 报纸广场/餐厅 use terracotta brick consistently!
     const uSWMid = -(midPt[0] - 93) * 0.82 + (midPt[1] - 110) * 0.57;
-    const inCentralGarden = !isVehicular && !isPedestrian && !isCycleway && uSWMid > 95 && uSWMid < 365 && midPt[1] > 90;
+    const inCentralGarden = !isVehicular && !isPedestrian && !isCycleway && uSWMid > 90 && uSWMid < 435 && midPt[1] > 85;
 
     // Strict wide vertical tier separation + deterministic micro-bias so crossing roads NEVER sawtooth or Z-fight!
     const microBias = (roadIdx % 7) * 0.004;
@@ -869,11 +1084,62 @@ export function buildCampusEnvironment(
   }
   group.add(bridgeGroup);
 
-  // 3. PHOTO 1 & 2 EXACT CEREMONIAL FRONT PLAZA, GRAND STAIRS & ARCHED YELLOW-SANDSTONE RETAINING WALLS!
+  // 3. ALL 15 OSM PLAZAS (seated flat on their level terrain pads with solid 1.8m stone skirts -> ZERO grass poke-through!)
   const plazaGroup = new THREE.Group();
+  const planterBoxwoodMat = new THREE.MeshStandardMaterial({ color: '#3b6d2d', roughness: 0.9 });
+  const planterAccentMat = new THREE.MeshStandardMaterial({ color: '#a84232', roughness: 0.88 });
   for (const plaza of data.plazas) {
-    const mesh = buildGroundSlab(plaza.ring, plaza.holes, terrain, 0.14, 0.35, mats.plazaStone, true);
+    const mesh = buildGroundSlab(plaza.ring, plaza.holes, terrain, 0.16, 1.8, mats.plazaStone, false, mats.sandstone, true);
     if (mesh) plazaGroup.add(mesh);
+
+    // Frame planter holes inside 《解放日报》报纸广场 (r19874052) with crisp granite planter curbs & manicured hedges!
+    if (plaza.id === 'r19874052' && plaza.holes.length >= 3) {
+      const py = terrain.getHeight(plaza.centroid[0], plaza.centroid[1]) + 0.16;
+      for (let hi = 0; hi < 3; hi++) {
+        const hole = plaza.holes[hi];
+        if (!hole || hole.length < 4) continue;
+        // Raised granite curb border around each rectangular planter bed
+        for (let i = 0; i < hole.length - 1; i++) {
+          const a = hole[i], b = hole[i + 1];
+          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (len < 0.3) continue;
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(len + 0.35, 0.44, 0.38), mats.thadPlainStone);
+          curb.position.set((a[0] + b[0]) * 0.5, py + 0.22, (a[1] + b[1]) * 0.5);
+          curb.rotation.y = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+          curb.castShadow = true;
+          curb.receiveShadow = true;
+          plazaGroup.add(curb);
+        }
+        // Lush trimmed boxwood hedge + warm floral accent row inside each planter
+        const hx = hole.slice(0, -1).reduce((s, p) => s + p[0], 0) / (hole.length - 1);
+        const hz = hole.slice(0, -1).reduce((s, p) => s + p[1], 0) / (hole.length - 1);
+        const edge0 = Math.hypot(hole[1][0] - hole[0][0], hole[1][1] - hole[0][1]);
+        const edge1 = Math.hypot(hole[2][0] - hole[1][0], hole[2][1] - hole[1][1]);
+        const ang = Math.atan2(-(hole[1][1] - hole[0][1]), hole[1][0] - hole[0][0]);
+        const hedge = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(1.2, edge0 - 0.8), 0.72, Math.max(1.2, edge1 - 0.8)),
+          planterBoxwoodMat
+        );
+        hedge.position.set(hx, py + 0.36, hz);
+        hedge.rotation.y = ang;
+        hedge.castShadow = true;
+        plazaGroup.add(hedge);
+        const flowerRow = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(0.8, edge0 - 2.0), 0.82, Math.max(0.5, edge1 * 0.3)),
+          planterAccentMat
+        );
+        flowerRow.position.set(hx, py + 0.41, hz);
+        flowerRow.rotation.y = ang;
+        plazaGroup.add(flowerRow);
+      }
+      // 4 sleek dark-steel architectural plaza light bollards framing the sculpture
+      for (const [bx, bz] of [[-210, 316], [-192, 334], [-186, 304], [-174, 319]] as Vec2[]) {
+        const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.32, 3.2, 0.32), mats.darkSteel);
+        bollard.position.set(bx, py + 1.6, bz);
+        bollard.castShadow = true;
+        plazaGroup.add(bollard);
+      }
+    }
   }
 
   // (a) Front Central Plaza (Tier 1, flat y = 6.5m, x: 389..462, z: -24..72) — extended seamlessly right to x=389 (zero grass sliver!)
@@ -920,10 +1186,11 @@ export function buildCampusEnvironment(
   // (c) Photo 1 GRAND LIBRARY TERRACE ARCHED YELLOW-SANDSTONE RETAINING WALL & 22-STEP STAIRCASE (x: 390 -> 374, y: 6.5m -> 10.5m)!
   plazaGroup.add(buildGrandStairFlight(390, 22, 6.5, 374, 22, 10.5, 26, 20, mats));
 
-  // Continuous Golden Yellow-Sandstone TRUE 3D Arched Retaining Walls flanking North & South of the Grand Library Stairs (Photo 1!)
+  // Continuous Golden Yellow-Sandstone TRUE 3D Arched Retaining Walls separating Tier 1 (6.5m 文汇讲堂/学活) from Tier 2 (10.5m 图书馆/博物馆/天桥广场)!
   const darkRetRecess = new THREE.MeshStandardMaterial({ color: '#1e1711', roughness: 0.92 });
   const shrubMat = new THREE.MeshStandardMaterial({ color: '#4c7c2c', roughness: 0.9 });
-  for (const [zA, zB] of [[-78, 8], [36, 118]] as [number, number][]) {
+  // Extend North retaining wall all the way to z=-166 (with grand stair opening at z=-138..-126 connecting 文汇讲堂 up to 博物馆/天桥广场!)
+  for (const [zA, zB] of [[-166, -138], [-126, 8], [36, 118]] as [number, number][]) {
     const wallLen = zB - zA;
     const zMid = (zA + zB) * 0.5;
     const archWallGeo = createTrueArchedWallGeometry(wallLen, 4.2, 1.6, 5.8);
@@ -942,17 +1209,52 @@ export function buildCampusEnvironment(
     coping.position.set(389.5, 10.82, zMid);
     plazaGroup.add(coping);
 
-    const shrub = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.6, wallLen - 2), shrubMat);
-    shrub.position.set(385.8, 11.2, zMid);
+    const shrub = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.5, wallLen - 2), shrubMat);
+    shrub.position.set(385.8, 11.15, zMid);
     shrub.castShadow = true;
     plazaGroup.add(shrub);
   }
 
-  // (d) Library Upper Plaza (Tier 2, flat y = 10.5m, x: 324..374, z: -76..116) — World-meter UV tiled slate-grey granite (Photos 1 & 3!)
-  const libUpperPlaza = new THREE.Mesh(makeMeterUVBox(50, 0.55, 192), mats.plazaStone);
-  libUpperPlaza.position.set(349, 10.38, 22);
+  // Grand staircase connecting 文汇讲堂 lower courtyard (6.5m) up to 博物馆 & Twin Skybridges upper plaza (10.5m)!
+  plazaGroup.add(buildGrandStairFlight(398, -132, 6.5, 383, -132, 10.5, 11.5, 18, mats));
+
+  // Paved lower terrace plaza surrounding 文汇讲堂 (Tier 1, flat y=6.5m, x: 391..476, z: -168..-24)
+  const wenhuiPlaza = new THREE.Mesh(makeMeterUVBox(85, 0.55, 144), mats.plazaStone);
+  wenhuiPlaza.position.set(433.5, 6.36, -96);
+  wenhuiPlaza.receiveShadow = true;
+  plazaGroup.add(wenhuiPlaza);
+
+  // (d) Continuous Library + Museum + Twin Skybridges Upper Ceremonial Plaza (Tier 2, flat y = 10.5m, x: 318..384, z: -173..118)!
+  // Bridges seamlessly from Library Upper Plaza straight North past 博物馆 & 陶行知 statue directly into the Twin Skybridges & road w1444759745!
+  const libUpperPlaza = new THREE.Mesh(makeMeterUVBox(66, 0.55, 291), mats.plazaStone);
+  libUpperPlaza.position.set(351, 10.38, -27.5);
   libUpperPlaza.receiveShadow = true;
   plazaGroup.add(libUpperPlaza);
+
+  // Cream granite North-South Ceremonial Carpet leading straight from Twin Skybridges (z=-172) to Library Upper Plaza (z=-54)
+  const northAxisCarpet = new THREE.Mesh(makeMeterUVBox(30, 0.62, 116), mats.plazaCream);
+  northAxisCarpet.position.set(359, 10.4, -114);
+  northAxisCarpet.receiveShadow = true;
+  plazaGroup.add(northAxisCarpet);
+
+  // Manicured raised stone-bordered lawn courts flanking the North Ceremonial Axis (matching Official Map!)
+  const courtLawnMat = new THREE.MeshStandardMaterial({ color: '#588a42', roughness: 0.92 });
+  for (const lz of [-148, -112, -78]) {
+    const curbW = 16, curbD = 22;
+    const lawn = new THREE.Mesh(new THREE.BoxGeometry(curbW, 0.72, curbD), courtLawnMat);
+    lawn.position.set(331, 10.48, lz);
+    lawn.receiveShadow = true;
+    // Skip right on top of 陶行知 statue at (331, -94) — give statue a crisp stone court!
+    if (Math.abs(lz + 94) > 16) plazaGroup.add(lawn);
+  }
+
+  // South Ceremonial Walkway linking Library Upper Plaza (z=118) cleanly South to 信息大厦 road (z=212)
+  const southWalkGeo = buildRoadRibbonGeometry([[355, 116], [358, 165], [360, 212]], 14.0, terrain, 0.22, false);
+  if (southWalkGeo) {
+    const southWalk = new THREE.Mesh(southWalkGeo, mats.plazaStone);
+    southWalk.receiveShadow = true;
+    plazaGroup.add(southWalk);
+  }
 
   // (e) EXACT OSM 2-TIER REAR STAIRS & RETAINING WALLS (10.5m Library/Museum -> 14.8m Rear Promenade x=247 -> 17.5m Stadium / 体育学院 / 延大记忆!)
   // Tier A (x=258): Retaining walls separating 10.5m Library/Museum/History Hall from 14.8m Rear Promenade (w1454957658)
@@ -1004,11 +1306,18 @@ export function buildCampusEnvironment(
   westStandPlaza.receiveShadow = true;
   plazaGroup.add(westStandPlaza);
 
-  // South Stadium Entrance Concourse Plaza (cleanly joins south end of running track, w1502933185 & pedestrian cross-walks — ZERO dead ends!)
-  const southStadiumPlaza = new THREE.Mesh(makeMeterUVBox(112, 0.34, 24), mats.plazaStone);
-  southStadiumPlaza.position.set(164, 17.5, 25);
-  southStadiumPlaza.receiveShadow = true;
-  plazaGroup.add(southStadiumPlaza);
+  // Clean trimmed South Stadium Entrance Apron (follows south track curve & diagonal avenue cleanly — NO oversized rectangular corner!)
+  const southApronRing: Vec2[] = [
+    [136, 17],
+    [186, 17],
+    [208, 17],
+    [214, 24],
+    [194, 34],
+    [152, 34],
+    [136, 26]
+  ];
+  const southStadiumPlaza = buildGroundSlab(southApronRing, [], terrain, 0.17, 1.2, mats.plazaStone, false, mats.sandstone, true);
+  if (southStadiumPlaza) plazaGroup.add(southStadiumPlaza);
 
   // Crisp stone walkway linking Library Back Door upper landing (x=231, z=22) smoothly to 延大记忆 plaza (x=201, z=32)
   const backLinkGeo = buildRoadRibbonGeometry([[232, 22], [216, 26], [202, 32]], 9.0, terrain, 0.21, false);
@@ -1363,8 +1672,9 @@ export function buildCampusEnvironment(
       }
       return { minX: minX - 4.5, maxX: maxX + 4.5, minZ: minZ - 4.5, maxZ: maxZ + 4.5 };
     }),
-    // Front Central Plaza, Library Upper Plaza & East Gate clear ceremonial corridor
-    { minX: 324, maxX: 528, minZ: -78, maxZ: 120 },
+    // Front Central Plaza, Library Upper Plaza, 文汇讲堂 Courtyard, North Skybridge Ceremonial Plaza & East Gate clear corridor
+    { minX: 316, maxX: 528, minZ: -175, maxZ: 120 },
+    { minX: 344, maxX: 374, minZ: 118, maxZ: 215 },
     // Library Back Door landing, Rear Terrace Stairs & West/South Stadium Plazas clear zone (ZERO trees in plazas or stairs!)
     { minX: 192, maxX: 270, minZ: -70, maxZ: 126 },
     { minX: 52, maxX: 88, minZ: -132, maxZ: 24 },
