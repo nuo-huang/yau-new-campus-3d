@@ -49,7 +49,7 @@ function buildRoadRibbonGeometry(
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
     const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const steps = Math.max(1, Math.ceil(d / 4.2));
+    const steps = Math.max(1, Math.ceil(d / 2.4));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
@@ -402,8 +402,9 @@ function createLayeredPineCrownGeo(): THREE.BufferGeometry {
 function buildSecondGate1941(pt: Vec2, gy: number, mats: MaterialPalette): THREE.Group {
   const pg = new THREE.Group();
   pg.position.set(pt[0], gy, pt[1]);
-  // Orient cleanly perpendicular to the main SW-NE campus axis between 4# & 5# Teaching Buildings (Photo 5!)
-  pg.rotation.y = Math.PI * 0.22;
+  // Align 4 piers (+X axis) PARALLEL to road w1444759745 & arched bridge r19871571 (dx=+26, dz=+36 -> atan2(-36,26)=-0.945 rad),
+  // so the gate spans ACROSS the walkway between 4# & 5# Teaching Buildings facing NE/SW (Photo 5 exact!)
+  pg.rotation.y = Math.atan2(-36, 26);
 
   const pad = new THREE.Mesh(makeMeterUVBox(19.5, 0.35, 6.5), mats.plazaStone);
   pad.position.y = 0.15;
@@ -670,10 +671,14 @@ export function buildCampusEnvironment(
   roadGroup.name = 'Roads';
   const majorPathsForShuttles: Vec2[][] = [];
 
+  // Grand staircases built architecturally at exact OSM coordinates in section 3(e) (avoid double geometry!)
+  const customGrandStairIds = new Set(['w1502933175', 'w1502933179', 'w1502933183', 'w1502933184']);
+
   for (const road of data.roads) {
     if (road.tunnel) continue;
 
     if (road.type === 'steps') {
+      if (customGrandStairIds.has(road.id)) continue;
       roadGroup.add(buildSteppedStaircase(road.pts, Math.max(3.4, road.width), terrain, mats));
       continue;
     }
@@ -692,43 +697,44 @@ export function buildCampusEnvironment(
     }
 
     const isMajor = road.type === 'primary' || road.type === 'secondary' || road.type === 'tertiary';
-    const isVehicular = isMajor || road.type === 'residential' || road.type === 'unclassified' || road.type === 'service' || road.type === 'primary_link';
+    const isCycleway = road.type === 'cycleway';
+    // South stadium service access lane (w1502933185) is a stone-paved campus fire/pedestrian lane, NOT a dead-end black highway!
+    const isStadiumStoneLane = road.id === 'w1502933185';
+    const isVehicular =
+      !isStadiumStoneLane &&
+      (isMajor || road.type === 'residential' || road.type === 'unclassified' || road.type === 'service' || road.type === 'primary_link');
+    const isPedestrian = road.type === 'pedestrian' || isStadiumStoneLane;
 
-    // Photo 7: Curved garden paths inside the central sunken garden spine use warm terracotta-red paving!
-    const inCentralGarden =
-      !isVehicular &&
-      midPt[0] > -240 &&
-      midPt[0] < 190 &&
-      midPt[1] > 60 &&
-      midPt[1] < 360;
+    // Photo 7: ONLY curved garden footways/paths inside the SW Sunken Garden (uSW > 95, around 开学典礼 & 1#/2# Teaching) use terracotta brick!
+    // Main pedestrian avenues (including flanking 延大记忆 & behind Library/Museum) use pale grey granite stone (Photos 4, 5, 6)!
+    const uSWMid = -(midPt[0] - 93) * 0.82 + (midPt[1] - 110) * 0.57;
+    const inCentralGarden = !isVehicular && !isPedestrian && !isCycleway && uSWMid > 95 && uSWMid < 365 && midPt[1] > 90;
 
-    // Strict non-overlapping vertical layering (zero z-fighting between plazas, grey walks, red paths & asphalt!)
-    const yOff = isMajor ? 0.37 : isVehicular ? 0.31 : inCentralGarden ? 0.25 : 0.21;
+    // Strict non-overlapping vertical layering (zero z-fighting between plazas, stone avenues, red garden trails, bike lanes & asphalt!)
+    const yOff = isMajor ? 0.37 : isVehicular ? 0.31 : isCycleway ? 0.27 : inCentralGarden ? 0.25 : isPedestrian ? 0.23 : 0.20;
 
     const mat = isMajor
       ? mats.asphaltMarked
       : isVehicular
         ? mats.asphalt
-        : inCentralGarden
-          ? mats.terracottaPath
-          : mats.footpath;
+        : isCycleway
+          ? mats.cycleway
+          : inCentralGarden
+            ? mats.terracottaPath
+            : isPedestrian
+              ? mats.plazaStone
+              : mats.footpath;
 
-    if (isMajor && !road.bridge) {
-      const sidewalkGeo = buildRoadRibbonGeometry(road.pts, road.width + 4.8, terrain, yOff - 0.08, false);
-      if (sidewalkGeo) {
-        const sw = new THREE.Mesh(sidewalkGeo, mats.plazaStone);
-        sw.receiveShadow = true;
-        roadGroup.add(sw);
-      }
-    }
-
-    const geo = buildRoadRibbonGeometry(road.pts, road.width, terrain, yOff, road.bridge);
+    // Tighter width on divided dual-carriageway loop w832219270 (2 parallel lanes 8m apart) so carriageways never self-overlap!
+    // Remove synthetic overlapping wide white sidewalk ribbons that poked above asphalt on embankments (asphaltMarked already has crisp stone curbs!)
+    const effectiveWidth = road.id === 'w832219270' ? 6.6 : road.width;
+    const geo = buildRoadRibbonGeometry(road.pts, effectiveWidth, terrain, yOff, road.bridge);
     if (!geo) continue;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     roadGroup.add(mesh);
 
-    if ((road.name === '公学北路' || road.name === '轩辕大道' || road.type === 'service' || road.type === 'residential') && road.pts.length >= 4) {
+    if ((road.name === '公学北路' || road.name === '轩辕大道' || road.type === 'residential') && road.pts.length >= 4) {
       const p0 = road.pts[0];
       if (Math.abs(p0[0]) < 600 && Math.abs(p0[1]) < 750) {
         majorPathsForShuttles.push(road.pts);
@@ -829,18 +835,64 @@ export function buildCampusEnvironment(
   libUpperPlaza.receiveShadow = true;
   plazaGroup.add(libUpperPlaza);
 
-  // (e) Continuous Walkable Grand Staircases climbing UP from between Library/Museum & Library/History Hall (10.5m) onto the 17.5m Stadium & 图书馆后门 Terrace!
-  plazaGroup.add(buildGrandStairFlight(264, -59, 10.5, 224, -59, 17.5, 9.5, 28, mats));
-  const northWalk = new THREE.Mesh(makeMeterUVBox(44, 0.42, 10), mats.plazaStone);
-  northWalk.position.set(203, 17.42, -59);
-  northWalk.receiveShadow = true;
-  plazaGroup.add(northWalk);
+  // (e) EXACT OSM 2-TIER REAR STAIRS & RETAINING WALLS (10.5m Library/Museum -> 14.8m Rear Promenade x=247 -> 17.5m Stadium / 体育学院 / 延大记忆!)
+  // Tier A (x=258): Retaining walls separating 10.5m Library/Museum/History Hall from 14.8m Rear Promenade (w1454957658)
+  for (const [zA, zB] of [[-144, -66], [-52, 12], [32, 108], [122, 195]] as [number, number][]) {
+    const len = zB - zA;
+    const wall = new THREE.Mesh(makeMeterUVBox(1.4, 4.8, len), mats.sandstone);
+    wall.position.set(258, 12.6, (zA + zB) * 0.5);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    plazaGroup.add(wall);
+    const cap = new THREE.Mesh(makeMeterUVBox(1.8, 0.3, len + 0.3), mats.sandstoneDark);
+    cap.position.set(258, 15.1, (zA + zB) * 0.5);
+    plazaGroup.add(cap);
+  }
 
-  // South Corridor Staircase (between Library & History Hall at z=115, climbing UP to rear terrace!)
-  plazaGroup.add(buildGrandStairFlight(264, 115, 10.5, 224, 115, 17.5, 9.5, 28, mats));
+  // Lower Grand Stairs matching OSM w1502933175 (North: between Library & Museum) & w1502933179 (South: between Library & History Hall)
+  plazaGroup.add(buildGrandStairFlight(282, -59, 10.5, 256, -59, 14.8, 10.5, 18, mats));
+  plazaGroup.add(buildGrandStairFlight(276, 115, 10.5, 255, 115, 14.8, 9.5, 18, mats));
 
-  // Crisp narrow stone walkway linking 图书馆后门 landing (x=244, z=22) cleanly to 延大记忆 plaza (x=201, z=32) — NO giant overhanging box!
-  const backLinkGeo = buildRoadRibbonGeometry([[244, 22], [222, 26], [202, 32]], 8.0, terrain, 0.2, false);
+  // Tier B (x=236.5): Retaining walls separating 14.8m Rear Promenade (x=247) from 17.5m Stadium / 体育学院 (East Grandstand) / 延大记忆!
+  for (const [zA, zB] of [[-158, -62], [-50, -22], [-10, 12], [32, 108]] as [number, number][]) {
+    const len = zB - zA;
+    const wall = new THREE.Mesh(makeMeterUVBox(1.2, 3.2, len), mats.sandstone);
+    wall.position.set(236.5, 16.1, (zA + zB) * 0.5);
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    plazaGroup.add(wall);
+    const cap = new THREE.Mesh(makeMeterUVBox(1.5, 0.26, len + 0.2), mats.sandstoneDark);
+    cap.position.set(236.5, 17.8, (zA + zB) * 0.5);
+    plazaGroup.add(cap);
+  }
+
+  // Upper Grand Stairs climbing cleanly from 14.8m Rear Promenade (x=246) UP to 17.5m 体育学院 (East Grandstand) & 延大记忆 Terrace!
+  // Exact OSM w1502933183 (z=-56), w1502933184 (z=-16), Library Back Door central climb (z=22), South upper climb (z=115)
+  plazaGroup.add(buildGrandStairFlight(245.5, -56, 14.8, 233.5, -56, 17.5, 9.5, 12, mats));
+  plazaGroup.add(buildGrandStairFlight(245.5, -16, 14.8, 233.5, -16, 17.5, 8.5, 12, mats));
+  plazaGroup.add(buildGrandStairFlight(245.5, 22, 14.8, 231.5, 22, 17.5, 12.5, 12, mats));
+  plazaGroup.add(buildGrandStairFlight(245.5, 115, 14.8, 232.5, 115, 17.5, 9.0, 12, mats));
+
+  // Paved connector terrace from East Grandstand stairs (x=233) cleanly to East Grandstand entrance & track apron
+  const eastStandApron = new THREE.Mesh(makeMeterUVBox(10, 0.36, 125), mats.plazaStone);
+  eastStandApron.position.set(232, 17.52, -74);
+  eastStandApron.receiveShadow = true;
+  plazaGroup.add(eastStandApron);
+
+  // Photo 6 bottom-left exact West Stadium Stone Plaza tucked strictly behind West Rostrum Grandstand (never crossing diagonal ring road!)
+  const westStandPlaza = new THREE.Mesh(makeMeterUVBox(20, 0.36, 118), mats.plazaStone);
+  westStandPlaza.position.set(74, 17.52, -58);
+  westStandPlaza.receiveShadow = true;
+  plazaGroup.add(westStandPlaza);
+
+  // South Stadium Entrance Concourse Plaza (cleanly joins south end of running track, w1502933185 & pedestrian cross-walks — ZERO dead ends!)
+  const southStadiumPlaza = new THREE.Mesh(makeMeterUVBox(112, 0.34, 24), mats.plazaStone);
+  southStadiumPlaza.position.set(164, 17.5, 25);
+  southStadiumPlaza.receiveShadow = true;
+  plazaGroup.add(southStadiumPlaza);
+
+  // Crisp stone walkway linking Library Back Door upper landing (x=231, z=22) smoothly to 延大记忆 plaza (x=201, z=32)
+  const backLinkGeo = buildRoadRibbonGeometry([[232, 22], [216, 26], [202, 32]], 9.0, terrain, 0.21, false);
   if (backLinkGeo) {
     const backLink = new THREE.Mesh(backLinkGeo, mats.plazaStone);
     backLink.receiveShadow = true;
@@ -869,6 +921,18 @@ export function buildCampusEnvironment(
       const m = buildGroundSlab(sp.ring, sp.holes, terrain, 0.3, 8.5, mats.trackRed, false, mats.sandstone);
       if (m) { m.castShadow = true; sportsGroup.add(m); }
       const gy = terrain.getHeight(sp.centroid[0], sp.centroid[1]);
+
+      // Photo 6 exact lush green D-shaped buffer turf apron directly North of the red track curve!
+      const northApron = new THREE.Mesh(
+        new THREE.CylinderGeometry(49, 49, 0.26, 32, 1, false, Math.PI * 0.5, Math.PI),
+        new THREE.MeshStandardMaterial({ color: '#3b823f', roughness: 0.9 })
+      );
+      northApron.position.set(sp.centroid[0], gy + 0.13, -126);
+      northApron.scale.set(1.02, 1, 0.9);
+      northApron.receiveShadow = true;
+      sportsGroup.add(northApron);
+
+      // 4 Tall Stadium Floodlight Masts
       for (const [ox, oz] of [[-55, -75], [55, -75], [-55, 75], [55, 75]]) {
         const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.58, 26, 8), mats.darkSteel);
         mast.position.set(sp.centroid[0] + ox, gy + 13, sp.centroid[1] + oz);
@@ -879,13 +943,64 @@ export function buildCampusEnvironment(
         head.lookAt(sp.centroid[0], gy, sp.centroid[1]);
         sportsGroup.add(head);
       }
-      for (const [zA, zB] of [[-144, -67], [-51, 8]] as [number, number][]) {
-        const len = zB - zA;
-        const retWall = new THREE.Mesh(makeMeterUVBox(1.5, 7.6, len), mats.sandstone);
-        retWall.position.set(sp.centroid[0] + 68, gy - 3.6, (zA + zB) * 0.5);
-        retWall.castShadow = true;
-        retWall.receiveShadow = true;
-        sportsGroup.add(retWall);
+
+      // FULL 3D STADIUM PERIMETER PROTECTIVE FENCE / GUARDRAIL ("操场防护栏") wrapping the entire 400m track!
+      const fencePostMat = new THREE.MeshStandardMaterial({ color: '#2b4736', roughness: 0.45, metalness: 0.55 });
+      const fenceH = 2.25;
+      const expandedRing: Vec2[] = sp.ring.map(([rx, rz]) => {
+        const dx = rx - sp.centroid[0];
+        const dz = rz - sp.centroid[1];
+        const d = Math.hypot(dx, dz) || 1;
+        return [rx + (dx / d) * 2.2, rz + (dz / d) * 2.2];
+      });
+      for (let i = 0; i < expandedRing.length; i++) {
+        const a = expandedRing[i];
+        const b = expandedRing[(i + 1) % expandedRing.length];
+        const mx = (a[0] + b[0]) * 0.5;
+        const mz = (a[1] + b[1]) * 0.5;
+        // Leave clean open entrances ONLY at the South Main Gate & right in front of both Grandstands!
+        const isSouthGate = mz > 13 && Math.abs(mx - 158) < 5.0;
+        const isWestStandFront = mx < 110 && mz > -125 && mz < -23;
+        const isEastStandFront = mx > 205 && mz > -125 && mz < -23;
+        if (isSouthGate || isWestStandFront || isEastStandFront) continue;
+
+        const segDx = b[0] - a[0], segDz = b[1] - a[1];
+        const segLen = Math.hypot(segDx, segDz);
+        if (segLen < 0.8) continue;
+        const angle = Math.atan2(-segDz, segDx);
+        const segY = terrain.getHeight(mx, mz);
+
+        // Low concrete curb under fence
+        const curb = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 0.26, 0.24), mats.plazaStone);
+        curb.position.set(mx, segY + 0.18, mz);
+        curb.rotation.y = angle;
+        sportsGroup.add(curb);
+
+        // Semi-transparent dark-green diamond athletic mesh panel
+        const panel = new THREE.Mesh(new THREE.PlaneGeometry(segLen, fenceH - 0.2), mats.fenceMesh);
+        panel.position.set(mx, segY + 0.3 + (fenceH - 0.2) * 0.5, mz);
+        panel.rotation.y = angle;
+        sportsGroup.add(panel);
+
+        // Top, middle & bottom horizontal steel guardrail bars
+        for (const railY of [0.35, 1.3, fenceH + 0.18]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen + 0.1, 0.08, 0.08), fencePostMat);
+          rail.position.set(mx, segY + railY, mz);
+          rail.rotation.y = angle;
+          sportsGroup.add(rail);
+        }
+
+        // Evenly spaced vertical metal fence posts (~3.8m spacing)
+        const postCount = Math.max(1, Math.round(segLen / 3.8));
+        for (let p = 0; p <= postCount; p++) {
+          const t = p / postCount;
+          const px = a[0] + segDx * t;
+          const pz = a[1] + segDz * t;
+          const py = terrain.getHeight(px, pz);
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, fenceH + 0.25, 6), fencePostMat);
+          post.position.set(px, py + (fenceH + 0.25) * 0.5, pz);
+          sportsGroup.add(post);
+        }
       }
     } else if (sp.kind === 'bleachers') {
       // Outdoor stepped stone amphitheater seating aligned flush to the SW campus diagonal!
@@ -912,6 +1027,18 @@ export function buildCampusEnvironment(
     } else if (sp.sport === 'soccer' || sp.sport === 'futsal') {
       const m = buildGroundSlab(sp.ring, [], terrain, 0.36, 7.5, mats.turfGreen, false, mats.sandstone);
       if (m) sportsGroup.add(m);
+      // Crisp white inner track curb bordering the main soccer pitch
+      if (Math.hypot(sp.centroid[0] - 158, sp.centroid[1] + 74) < 25) {
+        for (let i = 0; i < sp.ring.length; i++) {
+          const a = sp.ring[i], b = sp.ring[(i + 1) % sp.ring.length];
+          const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (len < 0.5) continue;
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(len + 0.1, 0.16, 0.24), whiteGoalMat);
+          curb.position.set((a[0] + b[0]) * 0.5, terrain.getHeight((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5) + 0.42, (a[1] + b[1]) * 0.5);
+          curb.rotation.y = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+          sportsGroup.add(curb);
+        }
+      }
       // Real 3D white football goalposts at both ends of every pitch!
       const xs = sp.ring.map(p => p[0]), zs = sp.ring.map(p => p[1]);
       const pw = Math.max(...xs) - Math.min(...xs), pd = Math.max(...zs) - Math.min(...zs);
@@ -1046,15 +1173,52 @@ export function buildCampusEnvironment(
     }
   }
 
-  // Photo 6 EXACT Continuous Yellow-Sandstone Retaining Wall strictly along the NORTH embankment of Xuanyuan Ave (below Admin & Faculty Apt, zero overlap with skybridges or side roads!)
-  const northEmWall = new THREE.Mesh(new THREE.BoxGeometry(195, 5.8, 1.3), mats.sandstone);
-  northEmWall.position.set(238, 9.6, -225);
+  // Photo 6 EXACT Continuous Yellow-Sandstone Retaining Wall along the NORTH embankment of Xuanyuan Ave (below Admin & Faculty Apt)
+  const northEmWall = new THREE.Mesh(new THREE.BoxGeometry(195, 6.2, 1.3), mats.sandstone);
+  northEmWall.position.set(238, 9.8, -225);
   northEmWall.castShadow = true;
   northEmWall.receiveShadow = true;
   group.add(northEmWall);
   const northEmCap = new THREE.Mesh(new THREE.BoxGeometry(196, 0.36, 1.75), mats.sandstoneDark);
-  northEmCap.position.set(238, 12.6, -225);
+  northEmCap.position.set(238, 13.0, -225);
   group.add(northEmCap);
+
+  // Photo 6 EXACT South Embankment Retaining Wall & Safety Railing North of the 17.5m Stadium Rim overlooking Sunken 轩辕大道 (8.2m)!
+  const southEmWall = new THREE.Mesh(makeMeterUVBox(145, 9.6, 1.4), mats.sandstone);
+  southEmWall.position.set(174, 12.8, -181);
+  southEmWall.castShadow = true;
+  southEmWall.receiveShadow = true;
+  group.add(southEmWall);
+  const southEmCap = new THREE.Mesh(makeMeterUVBox(146, 0.36, 1.85), mats.sandstoneDark);
+  southEmCap.position.set(174, 17.7, -181);
+  group.add(southEmCap);
+  const southEmRail = new THREE.Mesh(new THREE.BoxGeometry(145, 0.95, 0.14), mats.darkSteel);
+  southEmRail.position.set(174, 18.3, -181);
+  group.add(southEmRail);
+
+  // NW Curved Embankment Retaining Wall seated flush along the upper embankment rim separating 17.5m ring road from Sunken 轩辕大道 SW Bend!
+  const nwPts: Vec2[] = [[104, -181], [82, -154], [52, -118], [22, -82]];
+  for (let i = 1; i < nwPts.length; i++) {
+    const a = nwPts[i - 1], b = nwPts[i];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
+    const topY = terrain.getHeight(mx + 6, mz + 5) + 0.15;
+    const ang = Math.atan2(-(b[1] - a[1]), b[0] - a[0]);
+    const seg = new THREE.Mesh(makeMeterUVBox(len + 0.4, 7.6, 1.3), mats.sandstone);
+    seg.position.set(mx, topY - 3.7, mz);
+    seg.rotation.y = ang;
+    seg.castShadow = true;
+    seg.receiveShadow = true;
+    group.add(seg);
+    const cap = new THREE.Mesh(makeMeterUVBox(len + 0.5, 0.32, 1.7), mats.sandstoneDark);
+    cap.position.set(mx, topY + 0.12, mz);
+    cap.rotation.y = ang;
+    group.add(cap);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(len + 0.3, 0.9, 0.14), mats.darkSteel);
+    rail.position.set(mx, topY + 0.72, mz);
+    rail.rotation.y = ang;
+    group.add(rail);
+  }
 
   // 7. Campus Artworks (1941 Second Gate, 延大记忆, 陶行知, 侯明书, 解放日报, Tank & Cannon)
   group.add(buildCampusArtworks(data, terrain, mats));
@@ -1082,8 +1246,12 @@ export function buildCampusEnvironment(
     }),
     // Front Central Plaza, Library Upper Plaza & East Gate clear ceremonial corridor
     { minX: 324, maxX: 528, minZ: -78, maxZ: 120 },
-    // Library Back Door landing & Rear Terrace Stairs clear zone (ZERO trees in plazas or stairs!)
+    // Library Back Door landing, Rear Terrace Stairs & West/South Stadium Plazas clear zone (ZERO trees in plazas or stairs!)
     { minX: 192, maxX: 270, minZ: -70, maxZ: 126 },
+    { minX: 52, maxX: 88, minZ: -132, maxZ: 24 },
+    { minX: 106, maxX: 222, minZ: 12, maxZ: 38 },
+    // 1941 Second Gate central ceremonial courtyard sightline between 4# & 5# Teaching Buildings (Photo 5!)
+    { minX: 46, maxX: 108, minZ: 96, maxZ: 152 },
     // Sunken Xuanyuan Avenue clear roadbed
     { minX: 75, maxX: 540, minZ: -228, maxZ: -172 },
     // Zhizhi Garden Pond clear zone

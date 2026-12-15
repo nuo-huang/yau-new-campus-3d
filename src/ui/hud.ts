@@ -225,7 +225,8 @@ export function createHudController(
     { name: '鲁迅艺术学院', x: 436, z: -658, h: 28, stopId: 'luxun_art' },
     { name: '文学院 · 文苑区', x: 287, z: -622, h: 26, stopId: 'wenyuan' },
     { name: '公共教学楼群', x: 34, z: 100, h: 28, stopId: 'teaching_zone' },
-    { name: '标准田径场 · 体育学院', x: 100, z: -72, h: 18, stopId: 'stadium' },
+    { name: '体育学院 · 田径场东看台', x: 221, z: -74, h: 16, stopId: 'stadium' },
+    { name: '标准田径场', x: 158, z: -74, h: 10, stopId: 'stadium' },
     { name: '汇苑生活区', x: -340, z: 470, h: 32, stopId: 'huiyuan' }
   ];
 

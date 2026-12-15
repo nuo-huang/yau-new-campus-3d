@@ -215,8 +215,8 @@ function classifyBuilding(tags, centroid, area, wayId) {
     (centroid[0] >= -620 && centroid[0] <= 560 && centroid[1] >= -790 && centroid[1] <= 760);
 
   if (wayId === 1441902256) return { heroType: 'museum', defaultLevels: 3, label: '校史馆', desc: '坐落于图书馆南侧，与图书馆、博物馆及文汇讲堂共同构成延安大学新城校区核心文化地标群，珍藏并展示延大80余年红色办学历程。' };
-  if (wayId === 1452925881) return { heroType: 'grandstand', defaultLevels: 3, label: '体育学院（田径场西看台）', desc: '集体育学院教学办公楼与400米标准田径场西侧遮雨主看台于一体，顶部设弧形银灰悬挑钢结构雨棚。' };
-  if (wayId === 1452925880) return { heroType: 'grandstand', defaultLevels: 2, label: '田径场东看台', desc: '标准400米塑胶田径场东侧阶梯式混凝土看台，俯瞰下方博物馆与图书馆核心文化台地，可通过阶梯步道上下通行。' };
+  if (wayId === 1452925881) return { heroType: 'grandstand', defaultLevels: 2, label: '田径场主席台（西看台）', desc: '标准400米塑胶田径场西侧主席台看台，中部设弧形银灰悬挑钢结构雨棚与播音指挥室，两侧为露天阶梯看台。' };
+  if (wayId === 1452925880) return { heroType: 'grandstand', defaultLevels: 3, label: '体育学院（田径场东看台）', desc: '延安大学体育学院教学办公楼与标准田径场东看台一体化建筑，西侧为大型阶梯看台，东侧面向图书馆与博物馆并设台阶直达。' };
   if (name === '图书馆') return { heroType: 'library', defaultLevels: 6, label: '图书馆（新校区核心地标）', desc: '由清华大学建筑设计研究院设计，建筑面积约4.99万㎡，采用对称双翼退台窑洞造型、中央玻璃中庭与一层黄砂岩连续真圆拱长廊。' };
   if (name === '博物馆') return { heroType: 'museum', defaultLevels: 4, label: '博物馆 · 校史馆组团', desc: '与图书馆共同构成新校区核心文化地标群，展示延安大学80余年红色办学历史与陕北地域文化。' };
   if (name === '文汇讲堂') return { heroType: 'wenhui', defaultLevels: 3, label: '文汇讲堂（校史馆/报告厅）', desc: '新校区大型学术报告与红色文化讲堂，立面延续黄砂岩拱廊与现代砖石肌理。' };
@@ -287,7 +287,7 @@ for (const w of wayMap.values()) {
   buildings.push({
     id: 'w' + w.id,
     name: w.tags.name || info.label,
-    rawName: w.tags.name || (w.id === 1441902256 ? '校史馆' : w.id === 1452925881 ? '体育学院' : w.id === 1452925880 ? '田径场东看台' : ''),
+    rawName: w.tags.name || (w.id === 1441902256 ? '校史馆' : w.id === 1452925880 ? '体育学院' : w.id === 1452925881 ? '田径场主席台（西看台）' : ''),
     heroType: info.heroType,
     desc: info.desc,
     ring,

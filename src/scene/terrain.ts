@@ -88,12 +88,21 @@ export function createTerrainSystem(
     return Math.hypot(dx, dz);
   }
 
+  function distToSegment(x: number, z: number, ax: number, az: number, bx: number, bz: number) {
+    const abx = bx - ax, abz = bz - az;
+    const len2 = abx * abx + abz * abz || 1;
+    const t = clamp(((x - ax) * abx + (z - az) * abz) / len2, 0, 1);
+    const px = ax + abx * t, pz = az + abz * t;
+    return { dist: Math.hypot(x - px, z - pz), t };
+  }
+
   function computeTerracedCampusHeight(x: number, z: number): number {
-    // 1. East Ceremonial Core (x >= 200, z >= -172)
+    // 1. East Ceremonial Core (exact 5-tier OSM-calibrated elevation ladder!)
     let h = 2.0; // Tier 0: Gongxue North Rd & East Main Gate
     h += (1 - smoothstep(462, 480, x)) * 4.5; // -> 6.5m Front Central Plaza (Photo 2)
     h += (1 - smoothstep(374, 390, x)) * 4.0; // -> 10.5m Library / Museum / History Hall (Photo 1)
-    h += (1 - smoothstep(232, 248, x)) * 7.0; // -> 17.5m Stadium / 延大记忆 / Second Gate / 4#-5# Teaching (Photo 4 & 6)
+    h += (1 - smoothstep(254, 266, x)) * 4.3; // -> 14.8m Rear Promenade (w1454957658 at x=247 & Library Back Door!)
+    h += (1 - smoothstep(232, 242, x)) * 2.7; // -> 17.5m Stadium / 体育学院 / 延大记忆 / 1941校门 / 4#-5# Teaching
 
     // 2. Southwest Diagonal Academic & Dormitory Spine (climbing SW from Second Gate (93, 110)!)
     // u = distance SW along the true campus spine direction (-0.82, +0.57)
@@ -103,7 +112,7 @@ export function createTerrainSystem(
 
     if (uSW > 55 && z > -40) {
       // Stepped climb along the SW spine:
-      // 17.5m (4#/5# Teach) -> 20.0m (开学典礼) -> 23.0m (1#/2# Teach) -> 26.2m (Dining) -> 29.0..35.5m (Huiyuan rows!)
+      // 17.5m (4#/5# Teach) -> 20.0m (开学典礼) -> 23.0m (1#/2# Teach) -> 26.2m (Dining) -> 29.2..35.5m (Huiyuan rows!)
       let swClimb = 0;
       swClimb += smoothstep(75, 135, uSW) * 2.5;  // -> 20.0m Central Sunken Garden (Photo 7)
       swClimb += smoothstep(195, 255, uSW) * 3.0; // -> 23.0m 1# & 2# Teaching Buildings
@@ -111,17 +120,17 @@ export function createTerrainSystem(
       swClimb += smoothstep(415, 475, uSW) * 3.0; // -> 29.2m Huiyuan East Front Row
       swClimb += smoothstep(480, 660, uSW) * 6.3; // -> 35.5m Huiyuan West Upper Rows (stepped hillside!)
 
-      // Photo 7: SE College Ridge (建工/石工/外语/乡发/历史/经管/马院/政法) sits +2.6m above sunken central garden!
+      // Photo 7: SE College Ridge (建工/石工/外语/乡发/历史/经管/马院/政法) sits +2.8m above sunken central garden!
       const collegeRidgeLift =
-        smoothstep(35, 95, vSE) * (1 - smoothstep(360, 440, uSW)) * 2.6;
+        smoothstep(35, 90, vSE) * (1 - smoothstep(360, 440, uSW)) * 2.8;
 
       // Keep the Main 400m Track Stadium (z < 20) flat at 17.5m
       const swMask = smoothstep(-25, 45, z);
       h += (swClimb + collegeRidgeLift) * swMask;
     }
 
-    // 3. North Campus (z < -172)
-    const isNorthWeight = 1 - smoothstep(-226, -172, z);
+    // 3. North Campus (z < -186, sharply separated from 17.5m Stadium rim at z=-174 by sunken Xuanyuan Ave!)
+    const isNorthWeight = 1 - smoothstep(-224, -186, z);
     if (isNorthWeight > 0.001) {
       let northH = 11.8 + (1 - smoothstep(335, 385, x)) * 1.2; // Sports Center 11.8m, Admin/Faculty 13.0m
       northH -= smoothstep(478, 514, x) * 9.6; // Step down to Gongxue North Rd (2.2m)
@@ -130,15 +139,7 @@ export function createTerrainSystem(
       h = h * (1 - isNorthWeight) + northH * isNorthWeight;
     }
 
-    // 4. Sunken Xuanyuan Avenue road corridor (z around -202, x in [65, 545])
-    const roadZDist = Math.abs(z + 202);
-    if (roadZDist < 32 && x > 65 && x < 545) {
-      const roadCut = (1 - smoothstep(10, 30, roadZDist)) * smoothstep(65, 115, x);
-      const roadBedTarget = 4.5 + (1 - smoothstep(120, 500, x)) * 9.0; // ~6.2m under skybridges (x=358), 13.5m far West
-      h = h * (1 - roadCut) + roadBedTarget * roadCut;
-    }
-
-    // 5. Sunken Zhizhi Garden Pond basin north of Admin Building (x~270, z~-354)
+    // 4. Sunken Zhizhi Garden Pond basin north of Admin Building (x~270, z~-354)
     const pondDist = Math.hypot((x - 270) / 36, (z + 354) / 28);
     if (pondDist < 1.2) {
       h -= (1 - smoothstep(0.4, 1.15, pondDist)) * 1.6;
@@ -147,18 +148,62 @@ export function createTerrainSystem(
     return h;
   }
 
+  /**
+   * Applied AFTER building/stadium flat pads so sunken Xuanyuan Avenue & its SW/NW branches
+   * NEVER suffer artificial humps or terrain clipping from adjacent rectangular pads!
+   */
+  function applySunkenRoadCorridors(x: number, z: number, h: number): number {
+    // Seg A: East-West Xuanyuan Ave (505,-204) -> (92,-204): 5.0m (East) -> 6.2m (Skybridges) -> 8.2m (Stadium N) -> 9.5m (West bend)
+    const segA = distToSegment(x, z, 505, -204, 92, -204);
+    // Seg B: SW boulevard w832219270 (92,-204) -> (-19,-64): smooth monotonic climb 9.5m -> 12.2m (32m NW of 17.5m ring road!)
+    const segB = distToSegment(x, z, 92, -204, -19, -64);
+    // Seg C: Far SW boulevard continuation (-19,-64) -> (-180, 62): 12.2m -> 16.5m
+    const segC = distToSegment(x, z, -19, -64, -180, 62);
+    // Seg D: NW boulevard w832219271 (92,-204) -> (175,-355) -> (340,-450): smooth monotonic climb 9.5m -> 14.0m -> 18.5m
+    const segD1 = distToSegment(x, z, 92, -204, 175, -355);
+    const segD2 = distToSegment(x, z, 175, -355, 340, -450);
+
+    let minRoadD = segA.dist;
+    let roadBedTarget = 5.0 + segA.t * 4.5;
+    if (segB.dist < minRoadD) {
+      minRoadD = segB.dist;
+      roadBedTarget = 9.5 + segB.t * 2.7;
+    }
+    if (segC.dist < minRoadD) {
+      minRoadD = segC.dist;
+      roadBedTarget = 12.2 + segC.t * 4.3;
+    }
+    if (segD1.dist < minRoadD) {
+      minRoadD = segD1.dist;
+      roadBedTarget = 9.5 + segD1.t * 4.5;
+    }
+    if (segD2.dist < minRoadD) {
+      minRoadD = segD2.dist;
+      roadBedTarget = 14.0 + segD2.t * 4.5;
+    }
+
+    // Tight 11m flat roadbed half-width + steep 11m embankment (22m total) so the campus ring road 32m away stays high at 17.5m!
+    if (minRoadD < 23) {
+      const roadCut = 1 - smoothstep(11, 22.5, minRoadD);
+      return h * (1 - roadCut) + roadBedTarget * roadCut;
+    }
+    return h;
+  }
+
   // Exact flat pads for hero buildings, plazas & sports fields
   const pads: FlatPad[] = [
     // East Main Gate street apron (centered on true ceremonial axis z=22.2!)
-    { cx: 498, cz: 22, rx: 16, rz: 44, blend: 7, targetY: 2.0 },
+    { cx: 498, cz: 22, rx: 16, rz: 44, blend: 6, targetY: 2.0 },
     // Front Central Plaza (Photo 1 & 2) — flat 6.5m
-    { cx: 426, cz: 22, rx: 34, rz: 48, blend: 8, targetY: 6.5 },
+    { cx: 426, cz: 22, rx: 34, rz: 48, blend: 7, targetY: 6.5 },
     // Library Upper Plaza + Flagpole (Photo 1 & 3) — flat 10.5m
-    { cx: 350, cz: 22, rx: 24, rz: 90, blend: 7, targetY: 10.5 },
-    // Main 400m Track Stadium + Both Grandstands (Sports College & East Bleachers) — unified flat 17.5m pad!
-    { cx: 156, cz: -72, rx: 78, rz: 96, blend: 16, targetY: 17.5 },
+    { cx: 350, cz: 22, rx: 24, rz: 90, blend: 6, targetY: 10.5 },
+    // Rear Promenade (w1454957658 at x=247 & Library Back Door) — crisp flat 14.8m intermediate terrace!
+    { cx: 249, cz: 22, rx: 6, rz: 145, blend: 4.5, targetY: 14.8 },
+    // Main 400m Track Stadium + Both Grandstands (体育学院 East & Rostrum West) — flat 17.5m pad (trimmed cleanly inside ring road!)
+    { cx: 158, cz: -72, rx: 72, rz: 95, blend: 8, targetY: 17.5 },
     // 延大记忆 + Second Gate (1941) level terrace — flat 17.5m
-    { cx: 150, cz: 72, rx: 68, rz: 48, blend: 14, targetY: 17.5 }
+    { cx: 146, cz: 72, rx: 72, rz: 48, blend: 10, targetY: 17.5 }
   ];
 
   for (const b of data.buildings) {
@@ -218,6 +263,9 @@ export function createTerrainSystem(
       graded = graded * (1 - t) + (padSum / padW) * t;
     }
 
+    // Apply sunken Xuanyuan Avenue & SW/NW boulevard cuts AFTER pads -> ZERO roadbed humps or clipping!
+    graded = applySunkenRoadCorridors(x, z, graded);
+
     const dOut = distFromPlateau(x, z);
     if (dOut <= 0) return graded;
 
@@ -233,7 +281,7 @@ export function createTerrainSystem(
 
   const size = 3400;
   const half = size * 0.5;
-  const segments = 320;
+  const segments = 480;
   const gridN = segments + 1;
   const heightField = new Float32Array(gridN * gridN);
 

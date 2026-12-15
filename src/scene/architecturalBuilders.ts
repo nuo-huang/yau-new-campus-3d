@@ -706,8 +706,8 @@ function buildHeroLibrary(
     }
   }
 
-  // 6. LIBRARY WEST BACK ENTRANCE ("图书馆后门") opening flush onto the upper 17.5m Academic / 延大记忆 Terrace!
-  const backDoorY = baseY + 7.0; // Matches Tier 3 (17.5m = 10.5m + 7.0m) rear terrace level!
+  // 6. LIBRARY WEST BACK ENTRANCE ("图书馆后门") opening flush onto the 14.8m Rear Promenade (w1454957658 at x=247)!
+  const backDoorY = baseY + 4.3; // 10.5 + 4.3 = 14.8m exact rear promenade terrace!
   const backX = bounds.minX + 1.5;
   const backCanopy = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.85, 18.0), mats.thadPlainStone);
   backCanopy.position.set(backX - 2.2, backDoorY + 4.4, cz);
@@ -729,11 +729,11 @@ function buildHeroLibrary(
   backTitle.rotation.y = -Math.PI / 2;
   g.add(backTitle);
 
-  // Paved landing apron extending cleanly from Library Back Door (bounds.minX) onto the 17.5m rear terrace walkway!
-  const backBridgeGeo = new THREE.BoxGeometry(16, 7.6, 16);
-  normalizeBoxUVs(backBridgeGeo, 16, 7.6, 16);
+  // Paved landing apron extending cleanly from Library Back Door (bounds.minX) onto the 14.8m rear promenade (x=247)!
+  const backBridgeGeo = new THREE.BoxGeometry(15, 5.2, 16);
+  normalizeBoxUVs(backBridgeGeo, 15, 5.2, 16);
   const backBridge = new THREE.Mesh(backBridgeGeo, mats.plazaStone);
-  backBridge.position.set(backX - 8.0, backDoorY - 3.7, cz);
+  backBridge.position.set(backX - 7.5, backDoorY - 2.55, cz);
   backBridge.receiveShadow = true;
   backBridge.castShadow = true;
   g.add(backBridge);
@@ -1230,21 +1230,24 @@ function buildMultiPartBuilding(
 }
 
 /**
- * Photo 6 Exact Stadium Grandstands:
- * - East Bleachers (beside Museum): 14-tier stepped warm yellowish-tan concrete bleachers!
- * - West Stand (Sports College): stepped concrete seating + sleek curved silver-grey cantilevered roof canopy!
+ * Photo 6 & Real-Campus Exact Stadium Grandstands:
+ * - East Grandstand (w1452925880, right side beside Museum/Library): 体育学院（田径场东看台）
+ *   16-tier stepped yellow-stone bleachers facing West toward the pitch + 3 dark vomitory portals +
+ *   2-3 story 体育学院 sandstone & glass teaching/office building integrated along its East facade!
+ * - West Grandstand (w1452925881, left side): 田径场主席台（西看台）
+ *   12-tier open stepped bleachers + Photo 6 exact center-only curved silver-grey cantilevered rostrum canopy!
  */
 function buildHeroGrandstand(b: BuildingData, baseY: number, mats: MaterialPalette): THREE.Group {
   const g = new THREE.Group();
   const bounds = ringBounds(b.ring);
   const cx = b.centroid[0], cz = b.centroid[1];
-  const isEastBleacher = cx > 130;
+  const isEastSportsCollege = cx > 130;
 
-  // Solid base pedestal skirt
-  const skirtMesh = extrudeRing(b.ring, [], 8.0, baseY - 7.5, mats.thadPlainStone, mats.plazaStone);
+  // Deep solid sandstone foundation skirt (cleanly bridges terrace drop on East side!)
+  const skirtMesh = extrudeRing(b.ring, [], 9.5, baseY - 9.0, mats.sandstone, mats.plazaStone);
   if (skirtMesh) g.add(skirtMesh);
 
-  // Align bleachers along the longer axis
+  // Find longest edge direction and guarantee local +Z ALWAYS faces the stadium pitch (160.7, -72.0)!
   let bestLen = 0, bestAngle = 0;
   for (let i = 0; i < b.ring.length; i++) {
     const a = b.ring[i], p = b.ring[(i + 1) % b.ring.length];
@@ -1254,34 +1257,76 @@ function buildHeroGrandstand(b: BuildingData, baseY: number, mats: MaterialPalet
       bestAngle = Math.atan2(-(p[1] - a[1]), p[0] - a[0]);
     }
   }
+  const toPitchX = 160.7 - cx;
+  const toPitchZ = -72.0 - cz;
+  // In Three.js rotation.y = theta maps local +Z (0,0,1) to (sin(theta), 0, cos(theta))
+  const dotPitch = Math.sin(bestAngle) * toPitchX + Math.cos(bestAngle) * toPitchZ;
+  if (dotPitch < 0) bestAngle += Math.PI;
 
-  const length = Math.max(bounds.w, bounds.d) * 0.92;
-  const depth = Math.min(bounds.w, bounds.d) * 0.88;
-  const bleacherMat = new THREE.MeshStandardMaterial({ color: '#d4c88c', roughness: 0.86 });
+  const length = Math.max(bounds.w, bounds.d) * 0.96;
+  const depth = Math.min(bounds.w, bounds.d) * 0.92;
+  const bleacherMat = new THREE.MeshStandardMaterial({ color: '#d8cb90', roughness: 0.86 });
+  const aisleMat = new THREE.MeshStandardMaterial({ color: '#c4b898', roughness: 0.9 });
+  const darkVomitoryMat = new THREE.MeshStandardMaterial({ color: '#24201c', roughness: 0.95 });
 
   const container = new THREE.Group();
   container.position.set(cx, baseY, cz);
   container.rotation.y = bestAngle;
 
-  const tiers = 12;
+  // Bleachers step UP from +Z (front/pitch edge, low) toward -Z (back/outer wall, high)!
+  const tiers = isEastSportsCollege ? 16 : 12;
   const stepD = depth / tiers;
-  const rise = isEastBleacher ? 9.5 : 8.5;
+  const rise = isEastSportsCollege ? 10.2 : 7.4;
+
   for (let i = 0; i < tiers; i++) {
-    const h = 0.8 + (i / (tiers - 1)) * rise;
-    // Flip so East Bleachers step UP toward the East (Museum side) and face WEST toward the green pitch (Photo 6!)
-    const zPos = (isEastBleacher ? 1 : -1) * (-depth * 0.5 + (i + 0.5) * stepD);
-    const step = new THREE.Mesh(new THREE.BoxGeometry(length, h, stepD + 0.08), bleacherMat);
+    const h = 0.85 + (i / (tiers - 1)) * rise;
+    const zPos = depth * 0.5 - (i + 0.5) * stepD;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(length, h, stepD + 0.08), i % 2 === 0 ? bleacherMat : aisleMat);
     step.position.set(0, h * 0.5, zPos);
     step.castShadow = true;
     step.receiveShadow = true;
     container.add(step);
   }
 
-  // Sleek curved silver-grey cantilevered steel canopy + 2-story 体育学院 building underneath on West Stand (Photo 6!)
-  if (!isEastBleacher) {
-    // 2-story Physical Education College teaching/office facade facing West behind the grandstand
-    const collegeGeo = new THREE.BoxGeometry(length * 0.92, rise + 0.4, depth * 0.62);
-    normalizeBoxUVs(collegeGeo, length * 0.92, rise + 0.4, depth * 0.62);
+  // Front low track-side safety parapet (+Z)
+  const frontWall = new THREE.Mesh(new THREE.BoxGeometry(length + 0.4, 1.35, 0.45), mats.thadPlainStone);
+  frontWall.position.set(0, 0.68, depth * 0.5 + 0.15);
+  frontWall.castShadow = true;
+  container.add(frontWall);
+
+  // Sloped sandstone gable end walls sealing North & South ends (matching Photo 6 wedge silhouette!)
+  const endShape = new THREE.Shape();
+  endShape.moveTo(-depth * 0.5, 0);
+  endShape.lineTo(depth * 0.5, 0);
+  endShape.lineTo(depth * 0.5, 1.4);
+  endShape.lineTo(-depth * 0.5, rise + 1.15);
+  endShape.closePath();
+  const endGeo = new THREE.ExtrudeGeometry(endShape, { depth: 0.9, bevelEnabled: false });
+  endGeo.rotateY(-Math.PI / 2); // maps shape X->+Z, shape Y->+Y, extrude Z->-X
+  for (const side of [-1, 1]) {
+    const endWall = new THREE.Mesh(endGeo, mats.thadPlainStone);
+    endWall.position.set(side * (length * 0.5) + (side > 0 ? 0.45 : -0.45), 0, 0);
+    endWall.castShadow = true;
+    endWall.receiveShadow = true;
+    container.add(endWall);
+  }
+
+  if (isEastSportsCollege) {
+    // 1. Three dark recessed entrance vomitories along the East Grandstand bleachers (Photo 6!)
+    for (const vx of [-length * 0.28, 0, length * 0.28]) {
+      const portal = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.8, 1.6), darkVomitoryMat);
+      portal.position.set(vx, rise * 0.58 + 1.2, -depth * 0.08);
+      container.add(portal);
+      const hood = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.45, 2.2), mats.thadPlainStone);
+      hood.position.set(vx, rise * 0.58 + 2.7, -depth * 0.08);
+      container.add(hood);
+    }
+
+    // 2. Full 2-3 story 体育学院 academic/office building integrated cleanly flush behind the East (-Z) back wall!
+    const collegeH = rise + 0.85;
+    const backWallDepth = depth * 0.28;
+    const collegeGeo = new THREE.BoxGeometry(length * 0.98, collegeH, backWallDepth);
+    normalizeBoxUVs(collegeGeo, length * 0.98, collegeH, backWallDepth);
     const collegeBody = new THREE.Mesh(collegeGeo, [
       mats.splitBrick,
       mats.splitBrick,
@@ -1290,21 +1335,87 @@ function buildHeroGrandstand(b: BuildingData, baseY: number, mats: MaterialPalet
       mats.splitBrick,
       mats.splitBrick
     ]);
-    collegeBody.position.set(0, (rise + 0.4) * 0.5, -depth * 0.22);
+    collegeBody.position.set(0, collegeH * 0.5, -depth * 0.5 + backWallDepth * 0.5 - 0.15);
     collegeBody.castShadow = true;
     collegeBody.receiveShadow = true;
     container.add(collegeBody);
 
-    const peTitle = createCarvedTextMesh('体 育 学 院', 12, 2.6, '#f8d880', '#7b231b', '#f8d880');
-    peTitle.position.set(0, rise - 1.2, -depth * 0.54);
-    peTitle.rotation.y = Math.PI;
-    container.add(peTitle);
+    // 1F sandstone arched entrance colonnade on the East (-Z) academic facade facing Museum & Library!
+    const archBackGeo = createTrueArchedWallGeometry(length * 0.94, 4.4, 1.1, 6.2);
+    const archBack = new THREE.Mesh(archBackGeo, mats.sandstone);
+    archBack.position.set(0, 0.05, -depth * 0.5 - 0.65);
+    archBack.castShadow = true;
+    container.add(archBack);
 
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(length * 0.9, 0.55, depth * 1.02), mats.roofMetal);
-    canopy.position.set(0, rise + 4.4, -depth * 0.05);
-    canopy.rotation.x = 0.08;
-    canopy.castShadow = true;
-    container.add(canopy);
+    // Upper horizontal stone cornice & roof parapet along East rim
+    const topRim = new THREE.Mesh(new THREE.BoxGeometry(length + 0.6, 0.9, 1.2), mats.thadPlainStone);
+    topRim.position.set(0, collegeH + 0.35, -depth * 0.5);
+    topRim.castShadow = true;
+    container.add(topRim);
+
+    // Carved gold-on-crimson "体 育 学 院" plaques on BOTH East entrance facade & West upper rim!
+    const peTitleEast = createCarvedTextMesh('体 育 学 院', 13, 2.6, '#f8d880', '#7b231b', '#f8d880');
+    peTitleEast.position.set(0, collegeH - 1.5, -depth * 0.5 - 0.85);
+    peTitleEast.rotation.y = Math.PI;
+    container.add(peTitleEast);
+
+    const peTitleWest = createCarvedTextMesh('延安大学体育学院', 15, 2.4, '#f8d880', '#7b231b', '#f8d880');
+    peTitleWest.position.set(0, collegeH + 0.35, -depth * 0.5 + 0.66);
+    container.add(peTitleWest);
+  } else {
+    // Photo 6 EXACT West Rostrum Grandstand (田径场主席台):
+    // Clean sandstone + window back facade + 1F arched entrances facing West Stadium Plaza!
+    const backH = rise + 0.9;
+    const backWallGeo = new THREE.BoxGeometry(length * 0.96, backH, depth * 0.28);
+    normalizeBoxUVs(backWallGeo, length * 0.96, backH, depth * 0.28);
+    const backWall = new THREE.Mesh(backWallGeo, mats.splitBrick);
+    backWall.position.set(0, backH * 0.5, -depth * 0.36);
+    backWall.castShadow = true;
+    backWall.receiveShadow = true;
+    container.add(backWall);
+
+    const westArchGeo = createTrueArchedWallGeometry(length * 0.92, 4.0, 0.9, 6.4);
+    const westArch = new THREE.Mesh(westArchGeo, mats.sandstone);
+    westArch.position.set(0, 0.05, -depth * 0.5 - 0.15);
+    westArch.castShadow = true;
+    container.add(westArch);
+
+    const rostrumLen = length * 0.34;
+    // White broadcast / VIP rostrum box under center canopy
+    const vipBox = new THREE.Mesh(new THREE.BoxGeometry(rostrumLen * 0.86, 3.6, depth * 0.42), mats.oldlacePlaster);
+    vipBox.position.set(0, rise + 1.4, -depth * 0.26);
+    vipBox.castShadow = true;
+    container.add(vipBox);
+
+    const vipGlass = new THREE.Mesh(new THREE.BoxGeometry(rostrumLen * 0.72, 2.0, 0.35), mats.glassCurtain);
+    vipGlass.position.set(0, rise + 1.7, -depth * 0.04);
+    container.add(vipGlass);
+
+    // Sleek curved silver-white cantilevered roof shell covering ONLY the central rostrum (Photo 6!)
+    const canopyMat = new THREE.MeshStandardMaterial({ color: '#d8dde2', roughness: 0.36, metalness: 0.45 });
+    const segments = 5;
+    const canopySpanZ = depth * 1.12;
+    const segD = canopySpanZ / segments;
+    for (let s = 0; s < segments; s++) {
+      const t = (s + 0.5) / segments; // 0 = back (-Z), 1 = front (+Z)
+      const archY = Math.sin(t * Math.PI) * 1.35 + (1 - t) * 0.55;
+      const tilt = Math.cos(t * Math.PI) * 0.22;
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(rostrumLen, 0.38, segD + 0.18), canopyMat);
+      panel.position.set(0, rise + 4.3 + archY, -depth * 0.52 + t * canopySpanZ);
+      panel.rotation.x = tilt;
+      panel.castShadow = true;
+      panel.receiveShadow = true;
+      container.add(panel);
+    }
+
+    // Slim dark-steel diagonal support struts for the cantilevered canopy
+    for (const sx of [-rostrumLen * 0.44, -rostrumLen * 0.16, rostrumLen * 0.16, rostrumLen * 0.44]) {
+      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 5.4, 8), mats.darkSteel);
+      strut.position.set(sx, rise + 2.4, -depth * 0.38);
+      strut.rotation.x = 0.26;
+      strut.castShadow = true;
+      container.add(strut);
+    }
   }
 
   g.add(container);
@@ -1361,11 +1472,13 @@ function buildSingleFootprintBuilding(
   }
 
   if (b.heroType === 'podium') {
-    const h = 4.4;
-    const mesh = extrudeRing(b.ring, b.holes, h + skirt, baseY - skirt, mats.sandstone, mats.plazaStone);
-    if (mesh) g.add(mesh);
-    const darkArch = new THREE.MeshStandardMaterial({ color: '#241c15', roughness: 0.92 });
-    addTruePerimeterArchedColonnade(g, b.ring, baseY + 0.1, h, 5.8, mats.sandstone, darkArch, true);
+    // Photo 5 EXACT Open See-Through Yellow-Sandstone Arched Corridor Bridge (拱券连廊) between 4#/5# & 1#/2# Teaching Buildings!
+    // Open walk-through arches with sky & trees visible behind them (NO solid black core!)
+    const h = 4.6;
+    const roofDeck = extrudeRing(b.ring, [], 0.65, baseY + h - 0.55, mats.sandstone, mats.plazaStone);
+    if (roofDeck) g.add(roofDeck);
+    const openArchMat = new THREE.MeshStandardMaterial({ visible: false });
+    addTruePerimeterArchedColonnade(g, b.ring, baseY, h, 5.6, mats.sandstone, openArchMat, true);
     return g;
   }
 

@@ -26,7 +26,9 @@ export interface MaterialPalette {
   terracottaPath: THREE.MeshStandardMaterial;
   asphalt: THREE.MeshStandardMaterial;
   asphaltMarked: THREE.MeshStandardMaterial;
+  cycleway: THREE.MeshStandardMaterial;
   footpath: THREE.MeshStandardMaterial;
+  fenceMesh: THREE.MeshStandardMaterial;
   trackRed: THREE.MeshStandardMaterial;
   turfGreen: THREE.MeshStandardMaterial;
   courtBlue: THREE.MeshStandardMaterial;
@@ -564,14 +566,37 @@ function createAsphaltTexture(withLine: boolean) {
     ctx.fillRect(w / 2 - 9, 0, 6, h);
     ctx.fillRect(w / 2 + 3, 0, 6, h);
   } else {
-    ctx.fillStyle = 'rgba(240,240,235,0.78)';
-    ctx.fillRect(26, 0, 5, h);
-    ctx.fillRect(w - 31, 0, 5, h);
-    for (let y = 24; y < h; y += 108) {
-      ctx.fillRect(w / 2 - 3, y, 6, 52);
-    }
+    // Clean campus internal asphalt road: crisp stone curbs, NO bright highway dashed center lines (Photos 6 & 7!)
+    ctx.fillStyle = 'rgba(215,212,205,0.42)';
+    ctx.fillRect(24, 0, 3, h);
+    ctx.fillRect(w - 27, 0, 3, h);
   }
   return toTexture(c, 1, 1, true);
+}
+
+function createFenceMeshTexture() {
+  const w = 128, h = 128;
+  const [c, ctx] = makeCanvas(w, h);
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(42, 74, 52, 0.88)';
+  ctx.lineWidth = 3;
+  const step = 16;
+  for (let i = -h; i < w + h; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + h, h);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, h);
+    ctx.lineTo(i + h, 0);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1.5);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function createWalkwayTexture(baseRgb: [number, number, number], seed: number) {
@@ -887,6 +912,16 @@ export function createMaterialPalette(): MaterialPalette {
     polygonOffsetUnits: -4
   });
 
+  const cycleway = new THREE.MeshStandardMaterial({
+    color: new THREE.Color('#5a5d60'),
+    roughness: 0.88,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+
   const footpath = new THREE.MeshStandardMaterial({
     map: createWalkwayTexture([194, 186, 172], 619),
     roughness: 0.88,
@@ -895,6 +930,15 @@ export function createMaterialPalette(): MaterialPalette {
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2
+  });
+
+  const fenceMesh = new THREE.MeshStandardMaterial({
+    map: createFenceMeshTexture(),
+    transparent: true,
+    alphaTest: 0.18,
+    roughness: 0.65,
+    metalness: 0.35,
+    side: THREE.DoubleSide
   });
 
   const trackRed = new THREE.MeshStandardMaterial({
@@ -988,7 +1032,9 @@ export function createMaterialPalette(): MaterialPalette {
     terracottaPath,
     asphalt,
     asphaltMarked,
+    cycleway,
     footpath,
+    fenceMesh,
     trackRed,
     turfGreen,
     courtBlue,
