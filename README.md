@@ -1,5 +1,7 @@
 # 延安大学新城校区 · Three.js 3D 实景复刻漫游系统
 
+> **在线体验地址 (GitHub Pages)**：https://nuo-huang.github.io/yau-new-campus-3d/
+
 基于 **Three.js + Vite + TypeScript** 构建的**延安大学新城校区（陕西省延安市新区公学北路 1 号）**高精度交互式 3D 校园实景复刻项目。
 
 本项目以 **OpenStreetMap 真实矢量测绘数据**（86 栋建筑轮廓、145 个 OSM Simple 3D 分层分体结构、410 条校园道路/步道/台阶、15 处广场、400m 标准田径场、天桥、景观湖与校园雕塑）和 **Open-Meteo Copernicus DEM 真实高程网格** 为底图，并参照清华大学建筑设计研究院（THAD）规划图纸与实景照片，对全校标志性地标进行了精细化 3D 建模与程序化 PBR 材质还原。
@@ -52,12 +54,11 @@ npm run preview
 
 ---
 
-## 一键部署到 GitHub Pages
+## 在线部署说明
 
-本项目已内置 `.github/workflows/deploy.yml`：
-1. 将本项目推送至你的 GitHub 仓库（默认分支 `main`）。
-2. 在 GitHub 仓库页面进入 **Settings → Pages → Build and deployment → Source**，选择 **GitHub Actions**。
-3. 推送后 GitHub Actions 将自动执行 `npm ci && npm run build` 并发布到你的 GitHub Pages 网址。
+本项目已完成 GitHub Pages 静态发布（`gh-pages` 分支），访问地址：https://nuo-huang.github.io/yau-new-campus-3d/
+
+如需改为 GitHub Actions 自动部署，可将 [docs/github-pages-workflow.yml](./docs/github-pages-workflow.yml) 复制到 `.github/workflows/deploy.yml` 并在仓库 **Settings → Pages** 中将 Source 切换为 **GitHub Actions**。
 
 ---
 
