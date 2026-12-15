@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { BridgeData, CampusData, Vec2 } from '../types/campus';
 import type { MaterialPalette } from './textures';
 import type { TerrainSystem } from './terrain';
+import { createTrueArchedWallGeometry } from './architecturalBuilders';
 
 export interface EnvironmentBuildResult {
   group: THREE.Group;
@@ -33,8 +34,7 @@ function seededRand(seed: number) {
 }
 
 /**
- * Create a 100%-visible, upward-facing (+Y normal!) terrain-draped 3D road ribbon
- * with dense 4m subdivision so it hugs terraced terrain smoothly with ZERO clipping!
+ * Upward-facing (+Y normal) terrain-draped 3D road ribbon with 4m subdivision
  */
 function buildRoadRibbonGeometry(
   pts: Vec2[],
@@ -45,12 +45,11 @@ function buildRoadRibbonGeometry(
 ): THREE.BufferGeometry | null {
   if (pts.length < 2) return null;
 
-  // Subdivide every 4.5m so road hugs exact terrain triangles smoothly
   const dense: Vec2[] = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
     const d = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const steps = Math.max(1, Math.ceil(d / 4.5));
+    const steps = Math.max(1, Math.ceil(d / 4.2));
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
       dense.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
@@ -75,7 +74,6 @@ function buildRoadRibbonGeometry(
     dx /= len;
     dz /= len;
 
-    // Left normal in XZ when moving along (dx, dz)
     const nx = -dz;
     const nz = dx;
 
@@ -88,17 +86,15 @@ function buildRoadRibbonGeometry(
     const hL = terrain.getHeight(lx, lz);
     const hR = terrain.getHeight(rx, rz);
 
-    // Take max(center, edge) + yOffset so road edges NEVER sink underneath angled terrain slopes!
-    const deckY = elevated ? 13.6 : Math.max(hCenter, (hL + hR) * 0.5) + yOffset;
-    const ly = elevated ? deckY : Math.max(hL + yOffset, deckY - 0.15);
-    const ry = elevated ? deckY : Math.max(hR + yOffset, deckY - 0.15);
+    const deckY = elevated ? 11.7 : Math.max(hCenter, (hL + hR) * 0.5) + yOffset;
+    const ly = elevated ? deckY : Math.max(hL + yOffset, deckY - 0.14);
+    const ry = elevated ? deckY : Math.max(hR + yOffset, deckY - 0.14);
 
     positions.push(lx, ly, lz, rx, ry, rz);
     uvs.push(0, accLen * 0.06, 1, accLen * 0.06);
 
     if (i > 0) {
       const base = (i - 1) * 2;
-      // Upward-facing (+Y) CCW triangle winding!
       indices.push(base, base + 2, base + 1, base + 1, base + 2, base + 3);
     }
   }
@@ -112,7 +108,88 @@ function buildRoadRibbonGeometry(
 }
 
 /**
- * Build real 3D stepped stone staircases with dark-bronze handrails for OSM highway=steps!
+ * Crisp 3D stepped granite staircase connecting two exact heights (yStart -> yEnd)
+ */
+function buildGrandStairFlight(
+  xStart: number,
+  zStart: number,
+  yStart: number,
+  xEnd: number,
+  zEnd: number,
+  yEnd: number,
+  width: number,
+  stepCount: number,
+  mats: MaterialPalette
+): THREE.Group {
+  const g = new THREE.Group();
+  const dx = xEnd - xStart;
+  const dz = zEnd - zStart;
+  const len = Math.hypot(dx, dz);
+  const angle = Math.atan2(-dz, dx);
+  const treadLen = len / stepCount;
+  const dy = yEnd - yStart;
+  const minY = Math.min(yStart, yEnd);
+
+  for (let s = 0; s < stepCount; s++) {
+    const t = (s + 0.5) / stepCount;
+    const sx = xStart + dx * t;
+    const sz = zStart + dz * t;
+    const topY = yStart + dy * ((s + 1) / stepCount);
+    const boxH = Math.max(0.35, topY - minY + 0.5);
+    const tread = new THREE.Mesh(
+      new THREE.BoxGeometry(treadLen + 0.08, boxH, width),
+      s % 2 === 0 ? mats.plazaStone : mats.thadPlainStone
+    );
+    tread.position.set(sx, minY - 0.5 + boxH * 0.5, sz);
+    tread.rotation.y = angle;
+    tread.receiveShadow = true;
+    tread.castShadow = true;
+    g.add(tread);
+  }
+
+  // Crisp stone cheek walls flanking left & right edges of staircase (accurate slope direction!)
+  const nx = -dz / len, nz = dx / len;
+  const mx = (xStart + xEnd) * 0.5, mz = (zStart + zEnd) * 0.5;
+  const my = (yStart + yEnd) * 0.5;
+  // In local box space after rotation.y = angle, +X points from Start to End, so +Z rotation raises +X!
+  const slopeAngle = Math.atan2(dy, len);
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.hypot(len, dy) + 0.6, 0.9, 0.45),
+      mats.sandstone
+    );
+    cheek.position.set(mx + nx * (width * 0.5 + 0.24) * side, my + 0.35, mz + nz * (width * 0.5 + 0.24) * side);
+    cheek.rotation.order = 'YXZ';
+    cheek.rotation.y = angle;
+    cheek.rotation.z = slopeAngle;
+    cheek.castShadow = true;
+    g.add(cheek);
+  }
+  return g;
+}
+
+function makeMeterUVBox(w: number, h: number, d: number): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const norm = geo.attributes.normal as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) + w * 0.5;
+    const y = pos.getY(i) + h * 0.5;
+    const z = pos.getZ(i) + d * 0.5;
+    const nx = Math.abs(norm.getX(i));
+    const ny = Math.abs(norm.getY(i));
+    const nz = Math.abs(norm.getZ(i));
+    if (ny > 0.7) uv.setXY(i, x, z);
+    else if (nx > nz) uv.setXY(i, z, y);
+    else uv.setXY(i, x, y);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Real OSM highway=steps converted into crisp 3D stepped granite stairs
  */
 function buildSteppedStaircase(
   pts: Vec2[],
@@ -123,59 +200,20 @@ function buildSteppedStaircase(
   const g = new THREE.Group();
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
-    const dx = b[0] - a[0], dz = b[1] - a[1];
-    const len = Math.hypot(dx, dz);
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (len < 1.2) continue;
-
     const yA = terrain.getHeight(a[0], a[1]);
     const yB = terrain.getHeight(b[0], b[1]);
-    const dy = Math.abs(yB - yA);
-    const steps = Math.max(3, Math.min(28, Math.ceil(Math.max(len / 0.85, dy / 0.25))));
-    const angle = Math.atan2(-dz, dx);
-    const treadLen = len / steps + 0.12;
-    const riserH = Math.max(0.28, dy / steps + 0.25);
-
-    for (let s = 0; s < steps; s++) {
-      const t = (s + 0.5) / steps;
-      const sx = a[0] + dx * t;
-      const sz = a[1] + dz * t;
-      const sy = yA + (yB - yA) * t;
-      const tread = new THREE.Mesh(
-        new THREE.BoxGeometry(treadLen, riserH, width),
-        s % 4 === 0 ? mats.sandstoneDark : mats.plazaStone
-      );
-      tread.position.set(sx, sy + 0.16, sz);
-      tread.rotation.y = angle;
-      tread.receiveShadow = true;
-      tread.castShadow = true;
-      g.add(tread);
-    }
-
-    // Side stone cheek walls / handrails
-    const nx = -dz / len, nz = dx / len;
-    const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
-    const my = (yA + yB) * 0.5;
-    const slopeAngle = Math.atan2(yB - yA, len);
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.hypot(len, dy), 0.72, 0.26),
-        mats.sandstone
-      );
-      rail.position.set(mx + nx * (width * 0.5 + 0.14) * side, my + 0.52, mz + nz * (width * 0.5 + 0.14) * side);
-      rail.rotation.order = 'YXZ';
-      rail.rotation.y = angle;
-      rail.rotation.z = slopeAngle;
-      rail.castShadow = true;
-      g.add(rail);
-    }
+    const steps = Math.max(3, Math.min(24, Math.ceil(Math.max(len / 0.85, Math.abs(yB - yA) / 0.24))));
+    g.add(buildGrandStairFlight(a[0], a[1], yA, b[0], b[1], yB, width, steps, mats));
   }
   return g;
 }
 
 /**
- * Hero Twin Landscaped Overpass Skybridges crossing 轩辕大道 (w1462108193 & w1462108194)!
- * Sculpted yellow-sandstone arched underbelly haunches, wide granite promenade deck,
- * glass+bronze guardrails, curved pergola ribs & warm night illumination!
+ * Photo 6 EXACT Sleek Pale-Stone / White Flat-Deck Overpass Skybridge crossing 轩辕大道!
+ * Clean low glass+aluminum guardrails, chamfered concrete piers, flush at-grade north/south terrace landings
+ * (NO clunky overhead pergola scaffolding!)
  */
 function buildHeroOverpassBridge(
   br: BridgeData,
@@ -190,121 +228,66 @@ function buildHeroOverpassBridge(
   }
   const cx = (minX + maxX) * 0.5;
   const cz = (minZ + maxZ) * 0.5;
-  const w = Math.max(8, maxX - minX);
-  const d = Math.max(16, maxZ - minZ);
+  const w = Math.max(9, maxX - minX);
+  const d = Math.max(24, maxZ - minZ + 12);
 
   const isXuanyuanBridge = Math.abs(cz + 202) < 30;
   const roadGroundY = terrain.getHeight(cx, cz);
-  const deckY = isXuanyuanBridge ? 13.4 : roadGroundY + 5.8;
+  const deckY = isXuanyuanBridge ? 11.7 : roadGroundY + 5.4;
   const clearance = Math.max(4.8, deckY - roadGroundY);
 
-  // Main granite-paved bridge deck slab
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 1.05, d), mats.plazaStone);
+  // Sleek pale-stone / white horizontal concrete box-girder bridge deck (Photo 6!)
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(w, 0.95, d), mats.plazaStone);
   deck.position.set(cx, deckY, cz);
   deck.castShadow = true;
   deck.receiveShadow = true;
   g.add(deck);
 
-  // Yellow-sandstone architectural fascia edge beams along East & West sides
+  // Smooth chamfered fascia side beams + crisp low translucent glass & dark-aluminum railings
   for (const side of [-1, 1]) {
-    const beam = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.45, d + 0.4), mats.sandstone);
-    beam.position.set(cx + side * (w * 0.5 - 0.3), deckY + 0.1, cz);
-    beam.castShadow = true;
-    g.add(beam);
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.15, d + 0.2), mats.thadPlainStone);
+    fascia.position.set(cx + side * (w * 0.5 - 0.15), deckY + 0.05, cz);
+    fascia.castShadow = true;
+    g.add(fascia);
 
-    // Translucent glass & dark-bronze balustrade railing
-    const glassRail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.25, d - 0.8), mats.glassSkylight);
-    glassRail.position.set(cx + side * (w * 0.5 - 0.35), deckY + 1.35, cz);
+    const glassRail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, d - 0.4), mats.glassSkylight);
+    glassRail.position.set(cx + side * (w * 0.5 - 0.22), deckY + 1.15, cz);
     g.add(glassRail);
 
-    const topCap = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, d), mats.darkSteel);
-    topCap.position.set(cx + side * (w * 0.5 - 0.35), deckY + 2.02, cz);
-    g.add(topCap);
+    const handrail = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, d), mats.darkSteel);
+    handrail.position.set(cx + side * (w * 0.5 - 0.22), deckY + 1.76, cz);
+    g.add(handrail);
   }
 
-  // Sculpted arched bridge piers & sandstone abutments at North & South embankments
+  // Clean sculpted concrete piers seated cleanly on the roadbed median & embankments (zero road blockage!)
   for (const end of [-1, 1]) {
-    const pz = cz + end * (d * 0.42);
-    const abut = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, clearance + 3.0, 4.5), mats.sandstone);
-    abut.position.set(cx, deckY - clearance * 0.5 - 1.5, pz);
-    abut.castShadow = true;
-    abut.receiveShadow = true;
-    g.add(abut);
-
-    // Curved arched haunch brackets supporting the main span over Xuanyuan Ave
-    const haunch = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, 1.8, 5.2), mats.sandstoneDark);
-    haunch.position.set(cx, deckY - 1.3, cz + end * (d * 0.28));
-    haunch.rotation.x = end * 0.24;
-    haunch.castShadow = true;
-    g.add(haunch);
+    const pz = cz + end * (d * 0.38);
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(w * 0.85, clearance + 3.0, 2.4), mats.thadPlainStone);
+    pier.position.set(cx, deckY - clearance * 0.5 - 1.5, pz);
+    pier.castShadow = true;
+    pier.receiveShadow = true;
+    g.add(pier);
   }
 
-  // Central landscaped green planter strip & rhythmic architectural steel-wood pergola arches overhead!
+  // Smooth paved approach ramps connecting deck ends seamlessly onto North & South terrace walkways!
   if (isXuanyuanBridge) {
-    const planter = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.55, d - 6), mats.sandstoneDark);
-    planter.position.set(cx, deckY + 0.78, cz);
-    g.add(planter);
-    const shrub = new THREE.Mesh(
-      new THREE.BoxGeometry(2.0, 0.65, d - 6.8),
-      new THREE.MeshStandardMaterial({ color: '#447238', roughness: 0.9 })
-    );
-    shrub.position.set(cx, deckY + 1.25, cz);
-    g.add(shrub);
-
-    // 7 sculptural overhead pergola portal ribs spanning the skybridge!
-    for (let i = -3; i <= 3; i++) {
-      const rz = cz + i * (d / 7.5);
-      for (const side of [-1, 1]) {
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.2, 0.32), mats.darkSteel);
-        post.position.set(cx + side * (w * 0.5 - 0.55), deckY + 2.6, rz);
-        post.castShadow = true;
-        g.add(post);
-      }
-      const archRib = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, 0.34, 0.38), mats.sandstone);
-      archRib.position.set(cx, deckY + 4.7, rz);
-      archRib.castShadow = true;
-      g.add(archRib);
-    }
-
-    // Subtle warm LED accent strip along bridge deck underside
-    const ledMat = new THREE.MeshStandardMaterial({
-      color: '#ffe09e',
-      emissive: '#ffbd55',
-      emissiveIntensity: 0.8,
-      roughness: 0.3
-    });
-    for (const side of [-1, 1]) {
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, d - 4), ledMat);
-      strip.position.set(cx + side * (w * 0.5 + 0.18), deckY - 0.25, cz);
-      g.add(strip);
-    }
-
-    // Seamless North & South granite approach plazas & stairs connecting bridge ends down to ground walkways!
     for (const end of [-1, 1]) {
-      const edgeZ = cz + end * (d * 0.5);
-      const farZ = edgeZ + end * 11.5;
-      const farY = terrain.getHeight(cx, farZ);
-      const drop = Math.max(0.5, deckY - farY);
-      const stepN = Math.max(4, Math.ceil(drop / 0.42));
-      for (let s = 0; s < stepN; s++) {
-        const t = (s + 0.5) / stepN;
-        const sz = edgeZ + end * (t * 11.5);
-        const sy = deckY - t * drop;
-        const step = new THREE.Mesh(new THREE.BoxGeometry(w - 0.6, drop / stepN + 0.55, 12.0 / stepN), mats.plazaStone);
-        step.position.set(cx, sy - 0.15, sz);
-        step.receiveShadow = true;
-        step.castShadow = true;
-        g.add(step);
-      }
+      const z0 = cz + end * (d * 0.5);
+      const z1 = z0 + end * 12.0;
+      const y1 = terrain.getHeight(cx, z1) + 0.15;
+      const rampLen = Math.hypot(12.0, deckY - y1);
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(w - 0.4, 0.55, rampLen + 0.5), mats.plazaStone);
+      ramp.position.set(cx, (deckY + y1) * 0.5 - 0.1, (z0 + z1) * 0.5);
+      ramp.rotation.x = end * Math.atan2(deckY - y1, 12.0);
+      ramp.receiveShadow = true;
+      ramp.castShadow = true;
+      g.add(ramp);
     }
   }
 
   return g;
 }
 
-/**
- * Flat or terrain-conforming polygon slab (for plazas, sports pitches, water, flowerbeds)
- */
 function buildGroundSlab(
   ring: Vec2[],
   holes: Vec2[][],
@@ -372,20 +355,20 @@ function buildGroundSlab(
 }
 
 /**
- * Multi-cluster organic tree crown geometries (dramatically more realistic than single lollipops!)
+ * Slender, airy architectural campus tree crowns (Photos 1, 4, 5, 7 — NOT giant cartoon balls!)
  */
 function createBroadTreeCrownGeo(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const clusters: [number, number, number, number][] = [
-    [0, 5.4, 0, 2.35],
-    [1.35, 4.7, 0.75, 1.75],
-    [-1.25, 4.9, 0.85, 1.8],
-    [0.45, 4.8, -1.35, 1.7],
-    [-0.95, 5.8, -0.75, 1.55]
+    [0, 5.8, 0, 1.85],
+    [1.05, 5.1, 0.6, 1.35],
+    [-1.0, 5.2, 0.65, 1.4],
+    [0.35, 5.2, -1.05, 1.3],
+    [-0.75, 6.2, -0.55, 1.2]
   ];
   for (const [cx, cy, cz, r] of clusters) {
     const g = new THREE.IcosahedronGeometry(r, 1);
-    g.scale(1.08, 0.82, 1.05);
+    g.scale(1.0, 0.88, 1.0);
     g.translate(cx, cy, cz);
     parts.push(g);
   }
@@ -395,9 +378,9 @@ function createBroadTreeCrownGeo(): THREE.BufferGeometry {
 function createLayeredPineCrownGeo(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const tiers: [number, number, number][] = [
-    [2.5, 3.0, 3.8],
-    [1.95, 2.7, 5.4],
-    [1.35, 2.4, 6.8]
+    [1.9, 2.8, 3.6],
+    [1.5, 2.6, 5.2],
+    [1.0, 2.3, 6.6]
   ];
   for (const [r, h, y] of tiers) {
     const g = new THREE.ConeGeometry(r, h, 8);
@@ -408,7 +391,124 @@ function createLayeredPineCrownGeo(): THREE.BufferGeometry {
 }
 
 /**
- * Build Campus Sculptures, Second Gate Paifang, Historic Tank & Cannon
+ * Photo 5 EXACT 1941年校门复原 (二校门牌坊):
+ * 4 weathered grey-brick piers on pale-stone plinths + dark reddish-brown timber crossbeams & wooden inner posts
+ * + diagonal timber lattice side grilles + pale stone tablet inscribed right-to-left 「學 大 安 延」!
+ */
+function buildSecondGate1941(pt: Vec2, gy: number, mats: MaterialPalette): THREE.Group {
+  const pg = new THREE.Group();
+  pg.position.set(pt[0], gy, pt[1]);
+  // Orient cleanly perpendicular to the main SW-NE campus axis between 4# & 5# Teaching Buildings (Photo 5!)
+  pg.rotation.y = Math.PI * 0.22;
+
+  const pad = new THREE.Mesh(makeMeterUVBox(19.5, 0.35, 6.5), mats.plazaStone);
+  pad.position.y = 0.15;
+  pad.receiveShadow = true;
+  pg.add(pad);
+
+  // 4 Sturdy Grey-Brick Masonry Piers (inner taller 8.2m, outer 5.8m) on pale stone plinths with stone caps!
+  const pierSpecs: [number, number][] = [
+    [-7.8, 5.8],
+    [-3.1, 8.2],
+    [3.1, 8.2],
+    [7.8, 5.8]
+  ];
+  for (const [px, ph] of pierSpecs) {
+    // Pale stone plinth base
+    const base = new THREE.Mesh(new THREE.BoxGeometry(1.42, 1.35, 1.42), mats.thadPlainStone);
+    base.position.set(px, 0.72, 0);
+    base.castShadow = true;
+    pg.add(base);
+
+    // Grey-brick masonry shaft
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(1.22, ph - 1.5, 1.22), mats.greyBrick);
+    shaft.position.set(px, 1.35 + (ph - 1.5) * 0.5, 0);
+    shaft.castShadow = true;
+    shaft.receiveShadow = true;
+    pg.add(shaft);
+
+    // Projecting pale stone capital crown
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.45, 1.56), mats.thadPlainStone);
+    cap.position.set(px, ph + 0.1, 0);
+    cap.castShadow = true;
+    pg.add(cap);
+  }
+
+  // Central bay: Dark reddish-brown timber crossbeam + two slender dark-wood inner posts!
+  const midTimber = new THREE.Mesh(new THREE.BoxGeometry(5.6, 1.05, 0.75), mats.darkTimber);
+  midTimber.position.set(0, 5.4, 0);
+  midTimber.castShadow = true;
+  pg.add(midTimber);
+
+  for (const wx of [-2.25, 2.25]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 5.2, 8), mats.darkTimber);
+    post.position.set(wx, 2.7, 0);
+    post.castShadow = true;
+    pg.add(post);
+  }
+
+  // Iconic Pale Stone Lintel Tablet inscribed right-to-left 「學 大 安 延」 (EXACTLY Photo 5!)
+  const tablet = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.55, 0.65), mats.thadPlainStone);
+  tablet.position.set(0, 6.72, 0);
+  tablet.castShadow = true;
+  pg.add(tablet);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 140;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#c8c3b8';
+  ctx.fillRect(0, 0, 512, 140);
+  ctx.fillStyle = '#2d2b28';
+  ctx.font = 'bold 58px "KaiTi", "STKaiti", "FangSong", serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('學  大  安  延', 256, 74);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const signMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78 });
+  const signF = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.35), signMat);
+  signF.position.set(0, 6.72, 0.34);
+  pg.add(signF);
+  const signB = signF.clone();
+  signB.position.z = -0.34;
+  signB.rotation.y = Math.PI;
+  pg.add(signB);
+
+  // Flanking side bays: dark timber beam + wooden posts + diagonal lattice crossbars + stone coping cap!
+  for (const dir of [-1, 1]) {
+    const bx = dir * 5.45;
+    const sideCap = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.42, 0.85), mats.thadPlainStone);
+    sideCap.position.set(bx, 5.0, 0);
+    pg.add(sideCap);
+
+    const sideTimber = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.42, 0.55), mats.darkTimber);
+    sideTimber.position.set(bx, 3.85, 0);
+    pg.add(sideTimber);
+
+    for (const ox of [-1.45, 1.45]) {
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 3.8, 8), mats.darkTimber);
+      sp.position.set(bx + ox, 2.0, 0);
+      pg.add(sp);
+    }
+
+    // Diagonal lattice grille bars inside side frieze (Photo 5!)
+    for (let k = -3; k <= 3; k++) {
+      const slat1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.95, 0.14), mats.darkTimber);
+      slat1.position.set(bx + k * 0.48, 4.42, 0);
+      slat1.rotation.z = 0.65;
+      pg.add(slat1);
+      const slat2 = slat1.clone();
+      slat2.rotation.z = -0.65;
+      pg.add(slat2);
+    }
+  }
+
+  return pg;
+}
+
+/**
+ * Campus Artworks including Photo 4 exact "延大记忆" bronze scholars on boulders & Photo 5 "1941年校门复原"
  */
 function buildCampusArtworks(
   data: CampusData,
@@ -420,97 +520,70 @@ function buildCampusArtworks(
 
   for (const poi of data.pois) {
     const gy = terrain.getHeight(poi.pt[0], poi.pt[1]);
-    if (poi.kind === 'sculpture') {
+    if (poi.kind === 'paifang') {
+      g.add(buildSecondGate1941(poi.pt, gy, mats));
+    } else if (poi.kind === 'sculpture') {
       const sg = new THREE.Group();
       sg.position.set(poi.pt[0], gy, poi.pt[1]);
 
-      const ped1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, 3.4), mats.plazaStone);
-      ped1.position.y = 0.22;
-      sg.add(ped1);
-      const ped2 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.5, 2.0), mats.sandstone);
-      ped2.position.y = 1.2;
-      ped2.castShadow = true;
-      sg.add(ped2);
-
-      if (poi.name.includes('解放日报')) {
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.6, 0.35), mats.redBrick);
-        panel.position.y = 3.2;
-        panel.rotation.y = 0.35;
-        panel.castShadow = true;
-        sg.add(panel);
-      } else if (poi.name.includes('延大记忆') || poi.name.includes('开学典礼')) {
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.9, 2.8, 10), mats.bronze);
-        body.position.y = 3.35;
-        body.castShadow = true;
-        sg.add(body);
-        const halo = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.14, 8, 20), mats.goldSign);
-        halo.position.y = 3.6;
-        sg.add(halo);
+      if (poi.name.includes('延大记忆')) {
+        // Photo 4 EXACT 3-step light-grey granite terrace pedestal + bronze scholars on natural boulders!
+        for (let s = 0; s < 3; s++) {
+          const step = new THREE.Mesh(
+            new THREE.BoxGeometry(10.5 - s * 1.1, 0.28, 7.5 - s * 0.9),
+            mats.plazaStone
+          );
+          step.position.y = s * 0.28 + 0.14;
+          step.receiveShadow = true;
+          sg.add(step);
+        }
+        const stoneMat = new THREE.MeshStandardMaterial({ color: '#b5afa2', roughness: 0.9, flatShading: true });
+        for (const [bx, bz, seated] of [[-2.1, 0.2, true], [1.4, -0.4, true], [2.4, 0.8, false]] as [number, number, boolean][]) {
+          if (seated) {
+            const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.95, 0), stoneMat);
+            rock.scale.set(1.25, 0.72, 1.0);
+            rock.position.set(bx, 1.25, bz);
+            rock.castShadow = true;
+            sg.add(rock);
+          }
+          const body = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.26, 0.34, seated ? 1.15 : 1.95, 8),
+            mats.bronze
+          );
+          body.position.set(bx, seated ? 2.1 : 1.85, bz);
+          body.castShadow = true;
+          sg.add(body);
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), mats.bronze);
+          head.position.set(bx, seated ? 2.85 : 3.0, bz);
+          sg.add(head);
+        }
       } else {
-        const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 1.4, 10), mats.bronze);
-        torso.position.y = 2.65;
-        torso.castShadow = true;
-        sg.add(torso);
-        const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), mats.bronze);
-        head.position.y = 3.65;
-        head.castShadow = true;
-        sg.add(head);
+        const ped1 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, 3.4), mats.plazaStone);
+        ped1.position.y = 0.22;
+        sg.add(ped1);
+        const ped2 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.5, 2.0), mats.sandstone);
+        ped2.position.y = 1.2;
+        ped2.castShadow = true;
+        sg.add(ped2);
+
+        if (poi.name.includes('解放日报')) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.6, 0.35), mats.redBrick);
+          panel.position.y = 3.2;
+          panel.rotation.y = 0.35;
+          panel.castShadow = true;
+          sg.add(panel);
+        } else {
+          const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 1.5, 10), mats.bronze);
+          torso.position.y = 2.7;
+          torso.castShadow = true;
+          sg.add(torso);
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 12), mats.bronze);
+          head.position.y = 3.7;
+          head.castShadow = true;
+          sg.add(head);
+        }
       }
       g.add(sg);
-    } else if (poi.kind === 'paifang') {
-      // Real-photo Second Gate (二校门牌坊): three-bay stone & timber paifang with red "延安大学" plaque!
-      const pg = new THREE.Group();
-      pg.position.set(poi.pt[0], gy, poi.pt[1]);
-      pg.rotation.y = Math.PI * 0.35;
-
-      const base = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.7, 3.6), mats.plazaStone);
-      base.position.y = 0.35;
-      pg.add(base);
-
-      for (const px of [-7.4, -3.2, 3.2, 7.4]) {
-        const isInner = Math.abs(px) < 4;
-        const h = isInner ? 8.2 : 6.6;
-        const col = new THREE.Mesh(new THREE.BoxGeometry(0.95, h, 0.95), mats.sandstone);
-        col.position.set(px, h * 0.5 + 0.5, 0);
-        col.castShadow = true;
-        pg.add(col);
-      }
-
-      const mainBeam = new THREE.Mesh(new THREE.BoxGeometry(16.8, 0.9, 1.35), mats.sandstoneDark);
-      mainBeam.position.set(0, 7.0, 0);
-      mainBeam.castShadow = true;
-      pg.add(mainBeam);
-
-      const topBeam = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.1, 1.5), mats.sandstone);
-      topBeam.position.set(0, 8.8, 0);
-      topBeam.castShadow = true;
-      pg.add(topBeam);
-
-      const c = document.createElement('canvas');
-      c.width = 256; c.height = 96;
-      const ctx = c.getContext('2d')!;
-      ctx.fillStyle = '#8b1e19';
-      ctx.fillRect(0, 0, 256, 96);
-      ctx.strokeStyle = '#f2cc6c';
-      ctx.lineWidth = 5;
-      ctx.strokeRect(5, 5, 246, 86);
-      ctx.fillStyle = '#f8da84';
-      ctx.font = 'bold 46px "Microsoft YaHei", serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('延 安 大 学', 128, 50);
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      const plaqueMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.4 });
-      const plaque = new THREE.Mesh(new THREE.BoxGeometry(4.8, 1.6, 0.4), plaqueMat);
-      plaque.position.set(0, 7.9, 0.72);
-      pg.add(plaque);
-      const plaqueBack = plaque.clone();
-      plaqueBack.position.z = -0.72;
-      plaqueBack.rotation.y = Math.PI;
-      pg.add(plaqueBack);
-
-      g.add(pg);
     } else if (poi.kind === 'tank') {
       const tg = new THREE.Group();
       tg.position.set(poi.pt[0], gy, poi.pt[1]);
@@ -549,9 +622,6 @@ function buildCampusArtworks(
   return g;
 }
 
-/**
- * Campus Shuttle Bus (校园小白车)
- */
 function createShuttleBus(mats: MaterialPalette): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({ color: '#f3efe6', roughness: 0.4, metalness: 0.15 });
@@ -560,15 +630,12 @@ function createShuttleBus(mats: MaterialPalette): THREE.Group {
   body.position.y = 1.25;
   body.castShadow = true;
   g.add(body);
-
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.35, 5.22), stripeMat);
   stripe.position.y = 0.9;
   g.add(stripe);
-
   const glass = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.75, 4.4), mats.glassCurtain);
   glass.position.y = 1.55;
   g.add(glass);
-
   const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 10);
   wheelGeo.rotateZ(Math.PI / 2);
   for (const [wx, wz] of [[-1.0, -1.6], [1.0, -1.6], [-1.0, 1.6], [1.0, 1.6]]) {
@@ -594,7 +661,7 @@ export function buildCampusEnvironment(
   group.name = 'CampusEnvironment';
   const waterMeshes: THREE.Mesh[] = [];
 
-  // 1. ALL 410 REAL OSM ROADS, SIDEWALKS & 3D STEPPED STAIRCASES!
+  // 1. ALL 410 REAL OSM ROADS, SIDEWALKS, GARDEN FOOTPATHS & 3D STEPPED STAIRCASES!
   const roadGroup = new THREE.Group();
   roadGroup.name = 'Roads';
   const majorPathsForShuttles: Vec2[][] = [];
@@ -602,20 +669,46 @@ export function buildCampusEnvironment(
   for (const road of data.roads) {
     if (road.tunnel) continue;
 
-    // Render all 37 real OSM stairways as actual 3D stepped granite staircases!
     if (road.type === 'steps') {
       roadGroup.add(buildSteppedStaircase(road.pts, Math.max(3.4, road.width), terrain, mats));
       continue;
     }
 
+    // Skip tiny internal service road fragments that awkwardly slice across the East Gate boulder & Front Central Plaza stairs
+    const midPt = road.pts[Math.floor(road.pts.length / 2)];
+    if (
+      road.type !== 'primary' &&
+      road.type !== 'tertiary' &&
+      midPt[0] > 450 &&
+      midPt[0] < 514 &&
+      midPt[1] > -10 &&
+      midPt[1] < 78
+    ) {
+      continue;
+    }
+
     const isMajor = road.type === 'primary' || road.type === 'secondary' || road.type === 'tertiary';
     const isVehicular = isMajor || road.type === 'residential' || road.type === 'unclassified' || road.type === 'service' || road.type === 'primary_link';
-    const yOff = isMajor ? 0.36 : isVehicular ? 0.30 : 0.22;
-    const mat = isMajor ? mats.asphaltMarked : isVehicular ? mats.asphalt : mats.footpath;
+    const yOff = isMajor ? 0.34 : isVehicular ? 0.28 : 0.2;
 
-    // Flanking granite sidewalks underneath major arterial boulevards (公学北路, 轩辕大道, 北环路)!
+    // Photo 7: Curved garden paths inside the central sunken garden spine use warm terracotta-red paving!
+    const inCentralGarden =
+      !isVehicular &&
+      midPt[0] > -240 &&
+      midPt[0] < 190 &&
+      midPt[1] > 60 &&
+      midPt[1] < 360;
+
+    const mat = isMajor
+      ? mats.asphaltMarked
+      : isVehicular
+        ? mats.asphalt
+        : inCentralGarden
+          ? mats.terracottaPath
+          : mats.footpath;
+
     if (isMajor && !road.bridge) {
-      const sidewalkGeo = buildRoadRibbonGeometry(road.pts, road.width + 5.0, terrain, yOff - 0.08, false);
+      const sidewalkGeo = buildRoadRibbonGeometry(road.pts, road.width + 4.8, terrain, yOff - 0.08, false);
       if (sidewalkGeo) {
         const sw = new THREE.Mesh(sidewalkGeo, mats.plazaStone);
         sw.receiveShadow = true;
@@ -638,73 +731,132 @@ export function buildCampusEnvironment(
   }
   group.add(roadGroup);
 
-  // 2. Hero Twin Landscaped Overpass Skybridges crossing 轩辕大道 (and southern bridge)!
+  // 2. Photo 6 EXACT Sleek Twin Overpass Skybridges crossing 轩辕大道!
   const bridgeGroup = new THREE.Group();
   for (const br of data.bridges) {
     bridgeGroup.add(buildHeroOverpassBridge(br, terrain, mats));
   }
   group.add(bridgeGroup);
 
-  // 3. Pedestrian Plazas + Grand Stepped Red Star Promenade (East Gate -> Flagpole -> Library Steps!)
+  // 3. PHOTO 1 & 2 EXACT CEREMONIAL FRONT PLAZA, GRAND STAIRS & ARCHED YELLOW-SANDSTONE RETAINING WALLS!
   const plazaGroup = new THREE.Group();
   for (const plaza of data.plazas) {
     const mesh = buildGroundSlab(plaza.ring, plaza.holes, terrain, 0.14, 0.35, mats.plazaStone, true);
     if (mesh) plazaGroup.add(mesh);
   }
 
-  // Grand Ceremonial Granite Promenade connecting East Gate (x~508) seamlessly -> Central Plaza -> Library Terrace (x~336)!
-  const promRing: Vec2[] = [
-    [336, -4],
-    [514, 10],
-    [514, 66],
-    [336, 50]
-  ];
-  const promMesh = buildGroundSlab(promRing, [], terrain, 0.18, 0.35, mats.plazaStone, true);
-  if (promMesh) plazaGroup.add(promMesh);
+  // (a) Front Central Plaza (Tier 1, flat y = 6.5m, x: 389..462, z: -24..72) — extended seamlessly right to x=389 (zero grass sliver!)
+  const frontPlazaGrey = new THREE.Mesh(makeMeterUVBox(75, 0.6, 98), mats.plazaStone);
+  frontPlazaGrey.position.set(426, 6.38, 22);
+  frontPlazaGrey.receiveShadow = true;
+  plazaGroup.add(frontPlazaGrey);
 
-  // Crisp white zebra crosswalk stripes right inside the East Gate threshold across the perimeter lane!
-  const zebraMat = new THREE.MeshStandardMaterial({ color: '#f3f0e6', roughness: 0.75 });
-  for (let z = 20; z <= 54; z += 3.2) {
-    const gy = terrain.getHeight(484, z);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 1.4), zebraMat);
-    bar.position.set(484, gy + 0.38, z);
-    plazaGroup.add(bar);
+  // Warm cream-tan central stone carpet (EXACTLY Photo 1!) — reaches flush to bottom of grand staircase at x=390!
+  const frontCarpet = new THREE.Mesh(makeMeterUVBox(70, 0.66, 25), mats.plazaCream);
+  frontCarpet.position.set(425, 6.4, 22);
+  frontCarpet.receiveShadow = true;
+  plazaGroup.add(frontCarpet);
+
+  // Red-brick accent border strips along the edges of Front Central Plaza + sleek dark light bollards (Photo 1!)
+  for (const side of [-1, 1]) {
+    const border = new THREE.Mesh(makeMeterUVBox(68, 0.68, 1.4), mats.redBrick);
+    border.position.set(424, 6.4, 22 + side * 14.5);
+    plazaGroup.add(border);
+
+    for (let bx = 396; bx <= 452; bx += 14) {
+      const bollard = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.4, 0.38), mats.darkSteel);
+      bollard.position.set(bx, 6.7 + 1.7, 22 + side * 16.5);
+      bollard.castShadow = true;
+      plazaGroup.add(bollard);
+    }
   }
 
-  // Red-brick ceremonial centerline runner along Red Star Promenade
-  const runnerRing: Vec2[] = [
-    [346, 18],
-    [496, 30],
-    [496, 44],
-    [346, 32]
-  ];
-  const runnerMesh = buildGroundSlab(runnerRing, [], terrain, 0.23, 0.2, mats.redBrick, true);
-  if (runnerMesh) plazaGroup.add(runnerMesh);
+  // (b) Photo 2 Grand East Gate Staircase climbing from East Main Gate street level (x=482, y=2.0m) UP to Front Central Plaza (x=462, y=6.5m)!
+  plazaGroup.add(buildGrandStairFlight(482, 22, 2.0, 462, 22, 6.5, 28, 20, mats));
 
-  // Monumental Terrace Steps climbing from Front Plaza (Tier 1, 6.6m) up to Library Terrace (Tier 2, 12.0m) around x=362!
-  const terraceStairs = buildSteppedStaircase([[380, 29], [348, 25]], 24, terrain, mats);
-  plazaGroup.add(terraceStairs);
+  // Flanking yellow-sandstone low retaining walls on both sides of the East Gate staircase (Photo 2!)
+  for (const side of [-1, 1]) {
+    const rw = new THREE.Mesh(makeMeterUVBox(2.4, 4.8, 36), mats.sandstone);
+    rw.position.set(463, 4.5, 22 + side * 32);
+    rw.castShadow = true;
+    rw.receiveShadow = true;
+    plazaGroup.add(rw);
+    const cap = new THREE.Mesh(makeMeterUVBox(2.9, 0.38, 36.4), mats.sandstoneDark);
+    cap.position.set(463, 7.0, 22 + side * 32);
+    plazaGroup.add(cap);
+  }
 
-  // Iconic Red Star Emblem medallion on Central Plaza
-  const starY = terrain.getHeight(426, 34) + 0.28;
-  const starDisk = new THREE.Mesh(new THREE.CylinderGeometry(11.5, 11.8, 0.25, 32), mats.plazaStone);
-  starDisk.position.set(426, starY, 34);
-  starDisk.receiveShadow = true;
-  plazaGroup.add(starDisk);
-  const starRing = new THREE.Mesh(new THREE.RingGeometry(8.8, 10.6, 32), mats.redBrick);
-  starRing.rotation.x = -Math.PI / 2;
-  starRing.position.set(426, starY + 0.14, 34);
-  plazaGroup.add(starRing);
+  // (c) Photo 1 GRAND LIBRARY TERRACE ARCHED YELLOW-SANDSTONE RETAINING WALL & 22-STEP STAIRCASE (x: 390 -> 374, y: 6.5m -> 10.5m)!
+  plazaGroup.add(buildGrandStairFlight(390, 22, 6.5, 374, 22, 10.5, 26, 20, mats));
+
+  // Continuous Golden Yellow-Sandstone TRUE 3D Arched Retaining Walls flanking North & South of the Grand Library Stairs (Photo 1!)
+  const darkRetRecess = new THREE.MeshStandardMaterial({ color: '#1e1711', roughness: 0.92 });
+  const shrubMat = new THREE.MeshStandardMaterial({ color: '#4c7c2c', roughness: 0.9 });
+  for (const [zA, zB] of [[-78, 8], [36, 118]] as [number, number][]) {
+    const wallLen = zB - zA;
+    const zMid = (zA + zB) * 0.5;
+    const archWallGeo = createTrueArchedWallGeometry(wallLen, 4.2, 1.6, 5.8);
+    const archWall = new THREE.Mesh(archWallGeo, mats.sandstone);
+    archWall.rotation.y = Math.PI / 2;
+    archWall.position.set(389.5, 6.5, zMid);
+    archWall.castShadow = true;
+    archWall.receiveShadow = true;
+    plazaGroup.add(archWall);
+
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(1.0, 4.2, wallLen), darkRetRecess);
+    backing.position.set(388.4, 8.6, zMid);
+    plazaGroup.add(backing);
+
+    const coping = new THREE.Mesh(makeMeterUVBox(2.2, 0.36, wallLen + 0.5), mats.sandstoneDark);
+    coping.position.set(389.5, 10.82, zMid);
+    plazaGroup.add(coping);
+
+    const shrub = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.6, wallLen - 2), shrubMat);
+    shrub.position.set(385.8, 11.2, zMid);
+    shrub.castShadow = true;
+    plazaGroup.add(shrub);
+  }
+
+  // (d) Library Upper Plaza (Tier 2, flat y = 10.5m, x: 324..374, z: -76..116) — World-meter UV tiled slate-grey granite (Photos 1 & 3!)
+  const libUpperPlaza = new THREE.Mesh(makeMeterUVBox(50, 0.55, 192), mats.plazaStone);
+  libUpperPlaza.position.set(349, 10.38, 22);
+  libUpperPlaza.receiveShadow = true;
+  plazaGroup.add(libUpperPlaza);
+
+  // (e) Continuous Walkable Grand Staircases climbing UP from between Library/Museum & Library/History Hall (10.5m) onto the 17.5m Stadium & 图书馆后门 Terrace!
+  // North Corridor Staircase (between Library & Museum at z=-59, climbing UP to Track Stadium terrace!)
+  plazaGroup.add(buildGrandStairFlight(264, -59, 10.5, 224, -59, 17.5, 9.5, 28, mats));
+  const northWalk = new THREE.Mesh(makeMeterUVBox(46, 0.45, 10), mats.plazaStone);
+  northWalk.position.set(202, 17.42, -59);
+  northWalk.receiveShadow = true;
+  plazaGroup.add(northWalk);
+
+  // South Corridor Staircase (between Library & History Hall at z=115, climbing UP to 图书馆后门 & 延大记忆 terrace!)
+  plazaGroup.add(buildGrandStairFlight(264, 115, 10.5, 224, 115, 17.5, 9.5, 28, mats));
+
+  // Crisp slate-granite promenade connecting 图书馆后门 (x=232, z=22) directly to 延大记忆 (x=201, z=32) and Stadium!
+  const backProm = new THREE.Mesh(makeMeterUVBox(44, 0.42, 22), mats.plazaStone);
+  backProm.position.set(214, 17.42, 25);
+  backProm.receiveShadow = true;
+  plazaGroup.add(backProm);
+
+  // Crisp white zebra crosswalk right outside East Main Gate across Gongxue North Rd
+  const zebraMat = new THREE.MeshStandardMaterial({ color: '#f0eee6', roughness: 0.78 });
+  for (let z = 14; z <= 56; z += 3.2) {
+    const gy = terrain.getHeight(518, z);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 1.35), zebraMat);
+    bar.position.set(518, gy + 0.38, z);
+    plazaGroup.add(bar);
+  }
   group.add(plazaGroup);
 
-  // 4. Sports Facilities (400m Running Track, Football Pitches + Goalposts, Basketball Courts + Hoops, Bleachers)
+  // 4. Sports Facilities (400m Running Track, Football Pitches, Basketball Courts, High-Terrace Retaining Wall)
   const sportsGroup = new THREE.Group();
   for (const sp of data.sports) {
     if (sp.kind === 'track') {
-      const m = buildGroundSlab(sp.ring, sp.holes, terrain, 0.32, 0.6, mats.trackRed, false);
+      const m = buildGroundSlab(sp.ring, sp.holes, terrain, 0.3, 0.55, mats.trackRed, false);
       if (m) sportsGroup.add(m);
       const gy = terrain.getHeight(sp.centroid[0], sp.centroid[1]);
-      // 4 Tall Stadium Floodlight Masts
       for (const [ox, oz] of [[-55, -75], [55, -75], [-55, 75], [55, 75]]) {
         const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.58, 26, 8), mats.darkSteel);
         mast.position.set(sp.centroid[0] + ox, gy + 13, sp.centroid[1] + oz);
@@ -715,28 +867,32 @@ export function buildCampusEnvironment(
         head.lookAt(sp.centroid[0], gy, sp.centroid[1]);
         sportsGroup.add(head);
       }
-      // Yellow-sandstone terrace retaining wall along East edge of elevated Stadium terrace!
-      const retWall = new THREE.Mesh(new THREE.BoxGeometry(1.6, 7.2, 155), mats.sandstone);
-      retWall.position.set(sp.centroid[0] + 68, gy - 3.2, sp.centroid[1]);
-      retWall.castShadow = true;
-      retWall.receiveShadow = true;
-      sportsGroup.add(retWall);
+      // Clean retaining wall along East drop-off of elevated 400m Track Stadium down to Museum,
+      // split cleanly around z=-59 so the North Corridor Staircase walks unobstructed straight up onto the Stadium terrace!
+      for (const [zA, zB] of [[-144, -67], [-51, 8]] as [number, number][]) {
+        const len = zB - zA;
+        const retWall = new THREE.Mesh(makeMeterUVBox(1.5, 7.6, len), mats.sandstone);
+        retWall.position.set(sp.centroid[0] + 68, gy - 3.6, (zA + zB) * 0.5);
+        retWall.castShadow = true;
+        retWall.receiveShadow = true;
+        sportsGroup.add(retWall);
+      }
     } else if (sp.kind === 'bleachers') {
-      const m = buildGroundSlab(sp.ring, [], terrain, 1.3, 2.4, mats.sandstone, false);
+      const m = buildGroundSlab(sp.ring, [], terrain, 1.2, 2.2, mats.sandstone, false);
       if (m) { m.castShadow = true; sportsGroup.add(m); }
     } else if (sp.sport === 'soccer' || sp.sport === 'futsal') {
-      const m = buildGroundSlab(sp.ring, [], terrain, 0.38, 0.5, mats.turfGreen, false);
+      const m = buildGroundSlab(sp.ring, [], terrain, 0.36, 0.45, mats.turfGreen, false);
       if (m) sportsGroup.add(m);
     } else {
-      const m = buildGroundSlab(sp.ring, [], terrain, 0.30, 0.4, mats.courtBlue, false);
+      const m = buildGroundSlab(sp.ring, [], terrain, 0.28, 0.38, mats.courtBlue, false);
       if (m) sportsGroup.add(m);
     }
   }
   group.add(sportsGroup);
 
-  // 5. Gardens, Flowerbeds & Reflective Campus Pond (致知园景观湖!)
+  // 5. Gardens, Flowerbeds & Reflective Campus Pond (致知园景观湖 + 九曲木栈桥!)
   const gardenMat = new THREE.MeshStandardMaterial({
-    color: '#4c7b3c',
+    color: '#467436',
     roughness: 0.92,
     polygonOffset: true,
     polygonOffsetFactor: -1
@@ -763,7 +919,7 @@ export function buildCampusEnvironment(
       waterMeshes.push(wm);
     }
   }
-  // Iconic Zig-Zag Timber Boardwalk Bridge spanning directly across the real OSM Zhizhi Garden Pond (270, -354)!
+
   const pondY = terrain.getHeight(270, -354);
   const woodMat = new THREE.MeshStandardMaterial({ color: '#9c7144', roughness: 0.82 });
   const bwSegs: [number, number, number, number][] = [
@@ -781,7 +937,7 @@ export function buildCampusEnvironment(
     group.add(deck);
   }
 
-  // 6. Yellow-Sandstone Terrace Retaining Walls & Hedges (with coping caps!)
+  // 6. Real OSM Retaining Walls + Photo 6 EXACT North Xuanyuan Avenue Stepped Retaining Wall!
   const hedgeMat = new THREE.MeshStandardMaterial({ color: '#376130', roughness: 0.92 });
   for (const wall of data.walls) {
     const isHedge = wall.kind === 'hedge';
@@ -792,10 +948,10 @@ export function buildCampusEnvironment(
       if (len < 0.8) continue;
       const mx = (a[0] + b[0]) * 0.5, mz = (a[1] + b[1]) * 0.5;
       const gy = terrain.getHeight(mx, mz);
-      const h = isHedge ? 1.15 : 3.6;
+      const h = isHedge ? 1.15 : 3.4;
       const angle = Math.atan2(-dz, dx);
       const box = new THREE.Mesh(
-        new THREE.BoxGeometry(len + 0.2, h, isHedge ? 0.9 : 0.78),
+        new THREE.BoxGeometry(len + 0.2, h, isHedge ? 0.9 : 0.72),
         isHedge ? hedgeMat : mats.sandstone
       );
       box.position.set(mx, gy + h * 0.5 - 1.1, mz);
@@ -805,7 +961,7 @@ export function buildCampusEnvironment(
       group.add(box);
 
       if (!isHedge) {
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.3, 0.28, 0.98), mats.sandstoneDark);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.3, 0.26, 0.92), mats.sandstoneDark);
         cap.position.set(mx, gy + h - 0.98, mz);
         cap.rotation.y = angle;
         group.add(cap);
@@ -813,22 +969,20 @@ export function buildCampusEnvironment(
     }
   }
 
-  // Add major architectural terrace retaining walls flanking the sunken Xuanyuan Avenue embankments!
-  for (const [rz, wallH] of [[-174, 6.2], [-226, 6.2]]) {
-    const emWall = new THREE.Mesh(new THREE.BoxGeometry(330, wallH, 1.4), mats.sandstone);
-    emWall.position.set(320, 9.8, rz);
-    emWall.castShadow = true;
-    emWall.receiveShadow = true;
-    group.add(emWall);
-    const emCap = new THREE.Mesh(new THREE.BoxGeometry(332, 0.4, 1.85), mats.sandstoneDark);
-    emCap.position.set(320, 9.8 + wallH * 0.5 + 0.2, rz);
-    group.add(emCap);
-  }
+  // Photo 6 EXACT Continuous Yellow-Sandstone Retaining Wall strictly along the NORTH embankment of Xuanyuan Ave (below Admin & Faculty Apt, zero overlap with skybridges or side roads!)
+  const northEmWall = new THREE.Mesh(new THREE.BoxGeometry(195, 5.8, 1.3), mats.sandstone);
+  northEmWall.position.set(238, 9.6, -225);
+  northEmWall.castShadow = true;
+  northEmWall.receiveShadow = true;
+  group.add(northEmWall);
+  const northEmCap = new THREE.Mesh(new THREE.BoxGeometry(196, 0.36, 1.75), mats.sandstoneDark);
+  northEmCap.position.set(238, 12.6, -225);
+  group.add(northEmCap);
 
-  // 7. Campus Artworks, Second Gate Paifang, Historic Tank & Cannon
+  // 7. Campus Artworks (1941 Second Gate, 延大记忆, 陶行知, 侯明书, 解放日报, Tank & Cannon)
   group.add(buildCampusArtworks(data, terrain, mats));
 
-  // 8. Instanced Multi-Cluster Realistic Campus Trees (1,600+ trees, 3 organic species!)
+  // 8. Instanced Natural Lush Green Campus Trees (NO cartoonish orange blobs — authentic Yan'an campus greens!)
   const rand = seededRand(888);
   const treePositions: { x: number; y: number; z: number; scale: number; species: number }[] = [];
 
@@ -849,15 +1003,14 @@ export function buildCampusEnvironment(
       }
       return { minX: minX - 4.5, maxX: maxX + 4.5, minZ: minZ - 4.5, maxZ: maxZ + 4.5 };
     }),
-    // Red Star Promenade & Main Gate clear zone
-    { minX: 330, maxX: 528, minZ: -10, maxZ: 74 },
+    // Front Central Plaza, Library Upper Plaza & East Gate clear ceremonial corridor
+    { minX: 325, maxX: 528, minZ: -32, maxZ: 78 },
     // Sunken Xuanyuan Avenue clear roadbed
-    { minX: 80, maxX: 540, minZ: -228, maxZ: -172 },
+    { minX: 75, maxX: 540, minZ: -228, maxZ: -172 },
     // Zhizhi Garden Pond clear zone
     { minX: 235, maxX: 312, minZ: -390, maxZ: -318 }
   ];
 
-  // Collect road segments near campus to avoid trees spawning directly on major asphalt roadways
   const majorRoads = data.roads.filter(
     r => !r.tunnel && (r.type === 'primary' || r.type === 'secondary' || r.type === 'tertiary' || r.type === 'residential')
   );
@@ -890,11 +1043,11 @@ export function buildCampusEnvironment(
 
   for (const [tx, tz] of data.trees) {
     if (!isTreeBlocked(tx, tz)) {
-      treePositions.push({ x: tx, y: terrain.getHeight(tx, tz), z: tz, scale: 1.05, species: Math.floor(rand() * 3) });
+      treePositions.push({ x: tx, y: terrain.getHeight(tx, tz), z: tz, scale: 1.0, species: Math.floor(rand() * 3) });
     }
   }
 
-  // Avenue boulevard trees neatly flanking sidewalks inside/bordering campus
+  // Avenue boulevard trees
   for (const road of data.roads) {
     if (road.bridge || road.tunnel) continue;
     if (road.type !== 'primary' && road.type !== 'tertiary' && road.type !== 'pedestrian') continue;
@@ -913,13 +1066,13 @@ export function buildCampusEnvironment(
         for (const side of [-1, 1]) {
           const tx = bx + nx * offset * side;
           const tz = bz + nz * offset * side;
-          if (!isTreeBlocked(tx, tz) && treePositions.length < 880) {
+          if (!isTreeBlocked(tx, tz) && treePositions.length < 900) {
             treePositions.push({
               x: tx,
               y: terrain.getHeight(tx, tz),
               z: tz,
-              scale: 0.85 + rand() * 0.38,
-              species: road.name === '轩辕大道' ? 2 : Math.floor(rand() * 3)
+              scale: 0.78 + rand() * 0.36,
+              species: Math.floor(rand() * 3)
             });
           }
         }
@@ -929,7 +1082,7 @@ export function buildCampusEnvironment(
 
   // Naturalistic campus parks, Green Cross Axis & Botanical Garden
   let attempts = 0;
-  while (treePositions.length < 1600 && attempts < 7500) {
+  while (treePositions.length < 1650 && attempts < 7500) {
     attempts++;
     const tx = -640 + rand() * 1240;
     const tz = -820 + rand() * 1650;
@@ -941,15 +1094,15 @@ export function buildCampusEnvironment(
       x: tx,
       y: terrain.getHeight(tx, tz),
       z: tz,
-      scale: 0.72 + rand() * 0.62,
+      scale: 0.68 + rand() * 0.55,
       species: Math.floor(rand() * 3)
     });
   }
 
   const count = treePositions.length;
-  const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 3.8, 6);
-  trunkGeo.translate(0, 1.9, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#58412f', roughness: 0.95 });
+  const trunkGeo = new THREE.CylinderGeometry(0.14, 0.28, 4.0, 6);
+  trunkGeo.translate(0, 2.0, 0);
+  const trunkMat = new THREE.MeshStandardMaterial({ color: '#584433', roughness: 0.95 });
   const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
   trunkMesh.castShadow = true;
   trunkMesh.receiveShadow = true;
@@ -957,9 +1110,10 @@ export function buildCampusEnvironment(
   const broadGeo = createBroadTreeCrownGeo();
   const pineGeo = createLayeredPineCrownGeo();
 
-  const broadMat = new THREE.MeshStandardMaterial({ color: '#4c7a3e', roughness: 0.88 });
-  const pineMat = new THREE.MeshStandardMaterial({ color: '#2d5733', roughness: 0.9 });
-  const ginkgoMat = new THREE.MeshStandardMaterial({ color: '#d5a136', roughness: 0.84 });
+  // Natural, photo-accurate lush Yan'an summer/spring greens (Photos 1, 4, 5, 6, 7!)
+  const broadMat = new THREE.MeshStandardMaterial({ color: '#467434', roughness: 0.9 });
+  const pineMat = new THREE.MeshStandardMaterial({ color: '#2b522e', roughness: 0.92 });
+  const oliveMat = new THREE.MeshStandardMaterial({ color: '#5c853a', roughness: 0.88 });
 
   const s0List = treePositions.filter(t => t.species === 0);
   const s1List = treePositions.filter(t => t.species === 1);
@@ -967,10 +1121,10 @@ export function buildCampusEnvironment(
 
   const mBroad = new THREE.InstancedMesh(broadGeo, broadMat, s0List.length);
   const mPine = new THREE.InstancedMesh(pineGeo, pineMat, s1List.length);
-  const mGinkgo = new THREE.InstancedMesh(broadGeo, ginkgoMat, s2List.length);
+  const mOlive = new THREE.InstancedMesh(broadGeo, oliveMat, s2List.length);
   mBroad.castShadow = true; mBroad.receiveShadow = true;
   mPine.castShadow = true; mPine.receiveShadow = true;
-  mGinkgo.castShadow = true; mGinkgo.receiveShadow = true;
+  mOlive.castShadow = true; mOlive.receiveShadow = true;
 
   const dummy = new THREE.Object3D();
   const cVar = new THREE.Color();
@@ -990,19 +1144,19 @@ export function buildCampusEnvironment(
       dummy.scale.setScalar(t.scale);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
-      cVar.copy(base).offsetHSL((rand() - 0.5) * 0.03, (rand() - 0.5) * 0.08, (rand() - 0.5) * 0.08);
+      cVar.copy(base).offsetHSL((rand() - 0.5) * 0.025, (rand() - 0.5) * 0.08, (rand() - 0.5) * 0.08);
       inst.setColorAt(i, cVar);
     });
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   }
-  fillCanopy(mBroad, s0List, '#4f7f40');
-  fillCanopy(mPine, s1List, '#305b34');
-  fillCanopy(mGinkgo, s2List, '#d8a63c');
+  fillCanopy(mBroad, s0List, '#4a7a36');
+  fillCanopy(mPine, s1List, '#2d5630');
+  fillCanopy(mOlive, s2List, '#5e883d');
 
-  group.add(trunkMesh, mBroad, mPine, mGinkgo);
+  group.add(trunkMesh, mBroad, mPine, mOlive);
 
-  // 9. Instanced Campus Streetlights lining real roadways & plazas!
+  // 9. Instanced Campus Streetlights
   const lampPts: Vec2[] = [];
   for (const road of data.roads) {
     if (road.bridge || road.tunnel) continue;
@@ -1058,7 +1212,7 @@ export function buildCampusEnvironment(
   });
   group.add(lampPoles, lampBulbs, lampGlows);
 
-  // 10. Animated Campus Shuttle Buses cruising along visible asphalt roads!
+  // 10. Animated Campus Shuttle Buses
   const shuttles: EnvironmentBuildResult['shuttles'] = [];
   const shuttlePaths = majorPathsForShuttles.slice(0, 6);
   for (let i = 0; i < shuttlePaths.length; i++) {
@@ -1089,7 +1243,7 @@ export function buildCampusEnvironment(
       const a = sh.path[idx], b = sh.path[idx + 1];
       const x = a[0] + (b[0] - a[0]) * frac;
       const z = a[1] + (b[1] - a[1]) * frac;
-      const y = terrain.getHeight(x, z) + 0.36;
+      const y = terrain.getHeight(x, z) + 0.34;
       sh.mesh.position.set(x, y, z);
 
       const forward = sh.progress <= 1 ? 1 : -1;

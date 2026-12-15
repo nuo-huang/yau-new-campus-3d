@@ -23,6 +23,9 @@ void main() {
 }
 `;
 
+/**
+ * Crisp Yan'an Plateau Blue Sky with procedural soft cumulus white clouds (Photos 1 & 2!)
+ */
 const SKY_FRAG = /* glsl */ `
 uniform vec3 uTopColor;
 uniform vec3 uHorizonColor;
@@ -30,7 +33,32 @@ uniform vec3 uGroundColor;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uSunStrength;
+uniform float uCloudAlpha;
 varying vec3 vWorldPos;
+
+float hash(vec2 p) {
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise(p);
+    p *= 2.05;
+    a *= 0.5;
+  }
+  return v;
+}
 
 void main() {
   vec3 dir = normalize(vWorldPos);
@@ -38,17 +66,24 @@ void main() {
 
   vec3 col;
   if (h >= 0.0) {
-    float t = pow(clamp(h, 0.0, 1.0), 0.52);
+    float t = pow(clamp(h, 0.0, 1.0), 0.55);
     col = mix(uHorizonColor, uTopColor, t);
+    // Soft bright white cumulus clouds on the upper hemisphere
+    if (h > 0.04 && uCloudAlpha > 0.01) {
+      vec2 uv = dir.xz / (h + 0.22) * 1.45;
+      float n = fbm(uv + vec2(1.7, 3.1));
+      float cloud = smoothstep(0.50, 0.78, n) * smoothstep(0.04, 0.24, h);
+      vec3 cloudCol = mix(vec3(0.96, 0.97, 0.99), uSunColor, 0.25);
+      col = mix(col, cloudCol, cloud * 0.72 * uCloudAlpha);
+    }
   } else {
     float t = clamp(-h * 4.5, 0.0, 1.0);
     col = mix(uHorizonColor, uGroundColor, t);
   }
 
-  // Sun disc + warm atmospheric Mie scattering halo
   float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-  float halo = pow(sunDot, 12.0) * 0.42 * uSunStrength;
-  float disc = smoothstep(0.9985, 0.9996, sunDot) * 2.2 * uSunStrength;
+  float halo = pow(sunDot, 14.0) * 0.36 * uSunStrength;
+  float disc = smoothstep(0.9985, 0.9996, sunDot) * 2.1 * uSunStrength;
   col += uSunColor * (halo + disc);
 
   gl_FragColor = vec4(col, 1.0);
@@ -60,18 +95,17 @@ export function createAtmosphereSystem(
   mats: MaterialPalette,
   nightLights: THREE.PointLight[]
 ): AtmosphereSystem {
-  // Exponential atmospheric perspective fog
-  const fog = new THREE.FogExp2('#d8ccb8', 0.00042);
+  const fog = new THREE.FogExp2('#c8d8e8', 0.00032);
   scene.fog = fog;
 
-  // Procedural Sky Dome
   const skyUniforms = {
-    uTopColor: { value: new THREE.Color('#3b73b5') },
-    uHorizonColor: { value: new THREE.Color('#dfd5c3') },
-    uGroundColor: { value: new THREE.Color('#8e7a5a') },
+    uTopColor: { value: new THREE.Color('#1d63c4') },
+    uHorizonColor: { value: new THREE.Color('#bad6f0') },
+    uGroundColor: { value: new THREE.Color('#7a8a68') },
     uSunDir: { value: new THREE.Vector3(0.5, 0.7, 0.4).normalize() },
-    uSunColor: { value: new THREE.Color('#fff1d4') },
-    uSunStrength: { value: 1.0 }
+    uSunColor: { value: new THREE.Color('#fff5dc') },
+    uSunStrength: { value: 1.0 },
+    uCloudAlpha: { value: 0.9 }
   };
 
   const skyGeo = new THREE.SphereGeometry(2800, 32, 20);
@@ -86,7 +120,6 @@ export function createAtmosphereSystem(
   skyMesh.frustumCulled = false;
   scene.add(skyMesh);
 
-  // Starfield for Night Mode
   const starCount = 1200;
   const starPos = new Float32Array(starCount * 3);
   for (let i = 0; i < starCount; i++) {
@@ -109,8 +142,7 @@ export function createAtmosphereSystem(
   const stars = new THREE.Points(starGeo, starMat);
   scene.add(stars);
 
-  // Directional Sun/Moon Light with crisp campus-wide shadow frustum
-  const sunLight = new THREE.DirectionalLight('#fff4dc', 2.4);
+  const sunLight = new THREE.DirectionalLight('#fff6e4', 2.6);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 100;
@@ -120,13 +152,12 @@ export function createAtmosphereSystem(
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.bias = -0.0005;
-  sunLight.shadow.normalBias = 0.04;
+  sunLight.shadow.bias = -0.0004;
+  sunLight.shadow.normalBias = 0.035;
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  // Warm Loess ground bounce + Sky hemisphere ambient light
-  const hemiLight = new THREE.HemisphereLight('#a8c8f0', '#b89462', 0.85);
+  const hemiLight = new THREE.HemisphereLight('#b2d4fa', '#928c6e', 0.72);
   scene.add(hemiLight);
 
   const system: AtmosphereSystem = {
@@ -135,71 +166,66 @@ export function createAtmosphereSystem(
     skyMesh,
     stars,
     nightFactor: 0,
-    hour: 16.5,
+    hour: 14.5,
     setHour(hour: number) {
       const h = ((hour % 24) + 24) % 24;
       system.hour = h;
 
-      // Solar elevation angle: sunrise ~6:00, zenith ~12:30, sunset ~18:45
       const sunAngle = ((h - 6.0) / 12.5) * Math.PI;
-      const elev = Math.sin(sunAngle); // [-1, 1]
-      const azim = (h / 24) * Math.PI * 2 - Math.PI * 0.45;
+      const elev = Math.sin(sunAngle);
+      const azim = (h / 24) * Math.PI * 2 - Math.PI * 0.42;
 
       const sunDir = new THREE.Vector3(
-        Math.cos(azim) * Math.max(0.25, Math.cos(Math.max(0, elev) * 1.15)),
-        Math.max(0.08, elev),
+        Math.cos(azim) * Math.max(0.28, Math.cos(Math.max(0, elev) * 1.1)),
+        Math.max(0.1, elev),
         Math.sin(azim) * 0.72
       ).normalize();
 
-      // Night factor smoothly transitions between golden hour and deep night
       const nightFactor = THREE.MathUtils.clamp(1 - (elev + 0.12) / 0.35, 0, 1);
-      const goldenFactor = THREE.MathUtils.clamp(1 - Math.abs(elev - 0.14) / 0.24, 0, 1);
+      const goldenFactor = THREE.MathUtils.clamp(1 - Math.abs(elev - 0.15) / 0.24, 0, 1);
       system.nightFactor = nightFactor;
 
-      // Position directional light (sun during day, cool moonlight at night)
       const lightDir = elev > -0.05 ? sunDir : new THREE.Vector3(-0.4, 0.65, -0.5).normalize();
       sunLight.position.copy(lightDir).multiplyScalar(1100);
-      sunLight.target.position.set(100, 0, -50);
+      sunLight.target.position.set(140, 10, -40);
       sunLight.target.updateMatrixWorld();
 
-      // Interpolate rich sky palette
-      const topDay = new THREE.Color('#2d69b8');
-      const topGolden = new THREE.Color('#304b7a');
+      // Brilliant Yan'an clear plateau azure sky (Photos 1 & 2) -> warm sunset -> starry night
+      const topDay = new THREE.Color('#1d62c4');
+      const topGolden = new THREE.Color('#2c4d84');
       const topNight = new THREE.Color('#09101f');
 
-      const horDay = new THREE.Color('#dcd4c4');
-      const horGolden = new THREE.Color('#eb9a5a');
+      const horDay = new THREE.Color('#bcd9f2');
+      const horGolden = new THREE.Color('#eb9e5e');
       const horNight = new THREE.Color('#18243b');
 
-      const topCol = topDay.clone().lerp(topGolden, goldenFactor * 0.75).lerp(topNight, nightFactor);
+      const topCol = topDay.clone().lerp(topGolden, goldenFactor * 0.72).lerp(topNight, nightFactor);
       const horCol = horDay.clone().lerp(horGolden, goldenFactor * 0.92).lerp(horNight, nightFactor);
-      const gndCol = new THREE.Color('#9c815c').lerp(new THREE.Color('#121824'), nightFactor);
+      const gndCol = new THREE.Color('#7f8f6a').lerp(new THREE.Color('#121824'), nightFactor);
 
       skyUniforms.uTopColor.value.copy(topCol);
       skyUniforms.uHorizonColor.value.copy(horCol);
       skyUniforms.uGroundColor.value.copy(gndCol);
       skyUniforms.uSunDir.value.copy(sunDir);
       skyUniforms.uSunColor.value
-        .set('#fff6e0')
-        .lerp(new THREE.Color('#ff8e3c'), goldenFactor);
+        .set('#fff7e6')
+        .lerp(new THREE.Color('#ff9140'), goldenFactor);
       skyUniforms.uSunStrength.value = 1 - nightFactor * 0.95;
+      skyUniforms.uCloudAlpha.value = 1 - nightFactor * 0.92;
 
-      // Fog matches horizon seamlessly
       fog.color.copy(horCol);
-      fog.density = 0.00038 + goldenFactor * 0.00012 + nightFactor * 0.00008;
+      fog.density = 0.00028 + goldenFactor * 0.00012 + nightFactor * 0.0001;
 
-      // Directional & hemisphere intensities
-      const sunColor = new THREE.Color('#fff5e0')
+      const sunColor = new THREE.Color('#fff7e6')
         .lerp(new THREE.Color('#ff9d52'), goldenFactor * 0.85)
         .lerp(new THREE.Color('#6f96d6'), nightFactor);
       sunLight.color.copy(sunColor);
-      sunLight.intensity = THREE.MathUtils.lerp(2.55, 0.72, nightFactor) - goldenFactor * 0.3;
+      sunLight.intensity = THREE.MathUtils.lerp(2.7, 0.7, nightFactor) - goldenFactor * 0.28;
 
-      hemiLight.color.copy(new THREE.Color('#a8cbf5').lerp(new THREE.Color('#3b5588'), nightFactor));
-      hemiLight.groundColor.copy(new THREE.Color('#bd9462').lerp(new THREE.Color('#2d3345'), nightFactor));
-      hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.52, nightFactor);
+      hemiLight.color.copy(new THREE.Color('#b6d6fa').lerp(new THREE.Color('#3b5588'), nightFactor));
+      hemiLight.groundColor.copy(new THREE.Color('#9a8f6f').lerp(new THREE.Color('#2d3345'), nightFactor));
+      hemiLight.intensity = THREE.MathUtils.lerp(0.72, 0.48, nightFactor);
 
-      // Stars & Building/Landmark Night Illumination
       starMat.opacity = THREE.MathUtils.clamp((nightFactor - 0.35) / 0.65, 0, 0.92);
       mats.setNightIntensity(nightFactor);
       for (const pl of nightLights) {
@@ -208,9 +234,9 @@ export function createAtmosphereSystem(
     },
     setPreset(preset: TimePreset) {
       const map: Record<TimePreset, number> = {
-        dawn: 6.7,
-        noon: 13.0,
-        sunset: 17.8,
+        dawn: 6.8,
+        noon: 13.8,
+        sunset: 17.6,
         night: 21.5
       };
       system.setHour(map[preset]);
@@ -229,7 +255,7 @@ export function createAtmosphereSystem(
     }
   };
 
-  // Start on breathtaking Yan'an Golden Afternoon Light!
-  system.setHour(16.6);
+  // Start on crisp bright Yan'an afternoon sunlight (matching Photos 1-7!)
+  system.setHour(14.4);
   return system;
 }

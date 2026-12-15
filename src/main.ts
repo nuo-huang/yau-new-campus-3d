@@ -69,21 +69,24 @@ async function init() {
 
   let useBloom = true;
 
-  await new Promise(r => requestAnimationFrame(r));
+  const cleanMode = new URLSearchParams(location.search).has('clean');
+  const yieldFrame = () => (cleanMode ? Promise.resolve() : new Promise(r => requestAnimationFrame(r)));
+
+  await yieldFrame();
   setLoading(36, '生成黄砂岩、陕北劈开砖与玻璃幕墙 PBR 材质…');
   const mats = createMaterialPalette();
 
-  await new Promise(r => requestAnimationFrame(r));
+  await yieldFrame();
   setLoading(54, '构建延安黄土高原真实 DEM 台地地形…');
-  const terrain = createTerrainSystem(campusData);
+  const terrain = createTerrainSystem(campusData, mats.terrainDetail);
   scene.add(terrain.mesh);
 
-  await new Promise(r => requestAnimationFrame(r));
+  await yieldFrame();
   setLoading(74, '精细搭建图书馆、体育中心、行政楼与 86 栋校区建筑…');
   const buildingsRes = buildCampusBuildings(campusData, terrain, mats);
   scene.add(buildingsRes.group);
 
-  await new Promise(r => requestAnimationFrame(r));
+  await yieldFrame();
   setLoading(88, '铺设校园路网、400m田径场、天桥、雕塑与 1600+ 绿植…');
   const envRes = buildCampusEnvironment(campusData, terrain, mats);
   scene.add(envRes.group);
@@ -154,9 +157,43 @@ async function init() {
     return new Float32Array(pos.array);
   });
 
+  // URL parameters for fixed camera views & clean screenshots:
+  //   ?view=library            -> jump to a landmark preset
+  //   ?cam=x,y,z,tx,ty,tz      -> exact camera position + look-at target
+  //   ?t=13                    -> time of day (hour)
+  //   ?clean                   -> hide all UI (for screenshots)
+  const params = new URLSearchParams(location.search);
+  const viewId = params.get('view');
+  if (viewId) {
+    const stop = LANDMARK_STOPS.find(s => s.id === viewId);
+    if (stop) {
+      camera.position.set(...stop.cameraPos);
+      camCtrl.controls.target.set(...stop.targetPos);
+    }
+  }
+  const camParam = params.get('cam');
+  if (camParam) {
+    const v = camParam.split(',').map(Number);
+    if (v.length === 6 && v.every(n => Number.isFinite(n))) {
+      camera.position.set(v[0], v[1], v[2]);
+      camCtrl.controls.target.set(v[3], v[4], v[5]);
+    }
+  }
+  camCtrl.controls.update();
+  const hourParam = params.get('t');
+  if (hourParam) atmosphere.setHour(parseFloat(hourParam));
+  const clean = params.has('clean');
+  if (clean) {
+    document.getElementById('hud')?.classList.add('hidden');
+    const labels = document.getElementById('labels-layer');
+    if (labels) labels.style.display = 'none';
+  }
+
   setLoading(100, '延安大学新城校区加载完成');
   const loadingScreen = document.getElementById('loading-screen');
-  setTimeout(() => loadingScreen?.classList.add('fade-out'), 300);
+  if (clean) loadingScreen?.remove();
+  else setTimeout(() => loadingScreen?.classList.add('fade-out'), 300);
+  (window as unknown as { __campusReady: boolean }).__campusReady = true;
 
   // Main 60fps animation loop
   const clock = new THREE.Clock();
